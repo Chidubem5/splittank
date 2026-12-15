@@ -39,8 +39,6 @@ src/
   api/
     fuelEconomy.js         — FuelEconomy.gov API (year/make/model/MPG/EV cascade); falls back to public/vehicles/ when it's down
     gasPrice.js            — AAA/EIA gas price resolution + county→metro-area mapping
-    tollInflation.js       — BLS CPI-U year-over-year multiplier (7-day cache)
-    counties.js            — Census Bureau county list for the county dropdown
 
   data/
     gasPrices.js            — static 2024 fallback gas prices by state
@@ -53,13 +51,19 @@ src/
                                utility poles); night variant via the `night` prop
     RoadGallery.jsx          — three serif "journal lines" at the bottom
     SRoadLogo.jsx            — the "S Road" logo mark (header); same art as public/favicon.svg
+    SharedTripCard.jsx        — what a passenger sees first on a shared link: amount owed + pay buttons
+    PassengerPicker.jsx       — "Which passenger are you?" for custom splits
     PaymentButtons.jsx        — Venmo / Cash App / Zelle / Apple Pay deep-link buttons
     Combobox.jsx               — typeahead input used for year/make/model/trim
+    StateLookup.jsx            — menu under both maps that reads out one state's price
+    NumberInput.jsx            — number box that ignores scrolling, decimal keypad on phones
     PlaceAutocomplete.jsx      — Mapbox-backed address autocomplete for the route fields
     GasPriceMap.jsx / ElectricityRateMap.jsx — lazy-loaded 50-state heat maps
 
   utils/
     computeSplit.js          — pure function: total cost + split mode → per-passenger amounts
+    shareLink.js               — trip ↔ shared link query params, with validation
+    number.js                  — parses numbers that only make sense above zero
     sms.js                    — cross-platform sms: deep-link builder (iOS uses &body=, not ?body=)
     stateLookup.js             — point-in-state lookup for route detection (topojson + d3-geo)
     trimPopularity.js          — scores trim strings so the picker defaults to the volume trim
@@ -100,8 +104,7 @@ layer — `contexts/AuthContext.jsx`, `firebase/`, `components/AuthModal.jsx`,
   contact info — the moment they were added as a friend, with no consent required from the
   other side. Removing the feature removed the exposure entirely rather than patching around it.
 
-If a "save my car and payment info" feature comes back later, do it with `localStorage` first —
-there's no need for a backend account system to solve "remember this on my own device."
+Saving a car and payment info is now done with `localStorage` (`src/utils/remembered.js`).
 
 ---
 
@@ -167,13 +170,15 @@ amount outside custom mode), not a single shared number.
 
 ## Shared links
 
-`buildShareURL()` in `App.jsx` encodes the full trip into query params: `m` (miles), `st`
-(state), `co` (county), `p` (passengers), `sm` (split mode), `cs` (custom share percentages),
-`rt` (round trip), `tl` (tolls), `ev`/`mpg`/`er` (EV fields), `gp` (manual gas price), `v`/`ca`
-(driver's Venmo/Cash App handles), and `pp` (the headline per-person or solo amount, used by
-`middleware.js` to build an accurate link-preview description). Payment handles are included
-deliberately — a shared link is meant to let a passenger pay immediately, and without them the
-link is just a number with no way to act on it.
+`src/utils/shareLink.js` builds and reads the query params: `m` (miles), `st` (state), `p`
+(passengers), `sm` (split mode), `cs` (custom share percentages), `rt` (round trip), `tl` (tolls),
+`mpg` (the efficiency actually used, MPG or mi/kWh), `gp` (gas price), `ev`/`er` (electric mode and
+rate), `v`/`ca` (driver's Venmo/Cash App handles), and `pp` (the headline amount, used by
+`middleware.js` for the link preview). The price and MPG are always included so the passenger sees
+the sender's amount to the cent. Invalid values are dropped, and older links still open.
+
+Payment handles are included deliberately — a shared link is meant to let a passenger pay
+immediately.
 
 Multi-state route detection (`detectRouteStates()`) resolves each sampled route point to a US
 state via `src/utils/stateLookup.js`, a client-side point-in-polygon lookup against the same US
@@ -203,9 +208,9 @@ add/edit → trigger a manual redeploy for changes to take effect.
 
 - **EIA state coverage:** Some states don't have individual weekly data in the EIA API and will
   fall back to 2024 static averages (AAA daily prices cover all 50 states and are tried first).
-- **No persistence across devices:** with sign-in removed, there's no way to save a car or
-  payment handles beyond the current session/shared link. A `localStorage`-based "remember my
-  car and handles on this device" would cover the common case without needing accounts back.
+- **No persistence across devices:** `src/utils/remembered.js` saves the car and payment info in
+  `localStorage` when the driver opts in. It is never read or written on a shared link, so a
+  passenger's own handles can't replace the driver's.
 - **Bundle size:** removing Firebase dropped the largest JS chunk from >500 kB to ~335 kB
   (gzipped ~105 kB) — no more Vite bundle-size warning, but worth watching as features are added.
 - **Test coverage:** Vitest covers the pure helpers in `src/utils/` and `normalizeCounty`; the

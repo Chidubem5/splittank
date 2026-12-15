@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ComposableMap, Geographies, Geography, ZoomableGroup, Marker } from 'react-simple-maps'
 import { STATE_GAS_PRICES } from '../data/gasPrices'
+import StateLookup from './StateLookup'
 import { useNightMode } from '../hooks/useNightMode'
 
 const GEO_URL = 'https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json'
@@ -8,8 +9,6 @@ const GEO_URL = 'https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json'
 // Smooth gradient built entirely from the site's design tokens:
 //   cheap  → --blue-dark → --blue → --blue-light (bridge) → --yellow → --yellow-dark → amber
 // The --blue-light stop at t=0.57 bridges blue→yellow without going through green.
-// The gap between OR ($4.90, t≈0.56) and WA ($5.32, t≈0.73) means no state lands in
-// the pale bridge zone, so the interpolation weirdness is invisible on the actual map.
 const COLOR_STOPS = [
   { t: 0.00, rgb: [1,   87,  155] },  // #01579B  deep blue      — cheapest
   { t: 0.22, rgb: [2,  136,  209] },  // #0288D1  --blue-dark
@@ -20,14 +19,19 @@ const COLOR_STOPS = [
   { t: 1.00, rgb: [230, 81,    0] },  // #E65100  deep amber      — most expensive
 ]
 
-const MIN_PRICE = 3.50
-const MAX_PRICE = 6.00
-
 function lerp(a, b, t) { return Math.round(a + (b - a) * t) }
 
-function priceColor(price) {
+// Colors span today's middle 90% of prices, so a few very expensive states
+// (Hawaii, California) don't flatten everyone else into one shade.
+function priceRange(prices) {
+  const sorted = [...prices].sort((a, b) => a - b)
+  const at = q => sorted[Math.round(q * (sorted.length - 1))]
+  return { min: at(0), low: at(0.05), high: at(0.95), max: at(1) }
+}
+
+function priceColor(price, { low, high }) {
   if (!price) return '#78909C'
-  const t = Math.max(0, Math.min(1, (price - MIN_PRICE) / (MAX_PRICE - MIN_PRICE)))
+  const t = Math.max(0, Math.min(1, (price - low) / (high - low || 1)))
   for (let i = 0; i < COLOR_STOPS.length - 1; i++) {
     const a = COLOR_STOPS[i], b = COLOR_STOPS[i + 1]
     if (t <= b.t) {
@@ -109,6 +113,9 @@ export default function GasPriceMap({ selectedState, selectedPrice, mapPrices })
   // Shared with the rest of the site via useNightMode (src/hooks).
   const isDark = useNightMode()
 
+  const prices = { ...STATE_GAS_PRICES, ...mapPrices }
+  const range  = priceRange(Object.values(prices))
+
   const livePrice    = selectedPrice ? parseFloat(selectedPrice) : NaN
   const displayPrice = !isNaN(livePrice) ? livePrice : (mapPrices?.[selectedState] ?? STATE_GAS_PRICES[selectedState])
 
@@ -144,6 +151,7 @@ export default function GasPriceMap({ selectedState, selectedPrice, mapPrices })
 
       <div className="gas-map-wrap">
         <ComposableMap
+          aria-hidden="true"
           projection="geoAlbersUsa"
           projectionConfig={{ scale: 900 }}
           style={{ width: '100%', height: 'auto' }}
@@ -166,7 +174,8 @@ export default function GasPriceMap({ selectedState, selectedPrice, mapPrices })
                     <Geography
                       key={geo.rsmKey}
                       geography={geo}
-                      fill={priceColor(price)}
+                      tabIndex={-1}
+                      fill={priceColor(price, range)}
                       stroke={isSelected ? borderSelected : borderNormal}
                       strokeWidth={isSelected ? 3 / zoom : 0.9 / zoom}
                       onClick={isMobile ? () =>
@@ -252,10 +261,16 @@ export default function GasPriceMap({ selectedState, selectedPrice, mapPrices })
         </div>
       )}
 
+      <StateLookup
+        prices={prices}
+        initialState={selectedState}
+        format={p => `$${p.toFixed(2)}/gal`}
+      />
+
       <div className="gas-map-legend">
-        <span className="gas-map-legend-end">Cheaper</span>
+        <span className="gas-map-legend-end">Low ${range.min.toFixed(2)}</span>
         <div className="gas-map-gradient" aria-hidden="true" />
-        <span className="gas-map-legend-end">Expensive</span>
+        <span className="gas-map-legend-end">High ${range.max.toFixed(2)}</span>
         <span className="gas-map-legend-sep" aria-hidden="true" />
         <span className="gas-map-legend-note">Scroll to zoom · Drag to pan</span>
       </div>

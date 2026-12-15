@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeSplit } from './computeSplit'
+import { computeSplit, resizeShares } from './computeSplit'
 
 describe('computeSplit', () => {
   it('splits evenly including the driver', () => {
@@ -52,5 +52,20 @@ describe('computeSplit', () => {
     })
     expect(customAmounts).toBeUndefined()
     expect(perPerson).toBeCloseTo(40 / 3)
+  })
+})
+
+describe('resizeShares', () => {
+  const sum = shares => shares.reduce((a, b) => a + Number(b), 0)
+
+  it('re-splits evenly when nobody has edited a share', () => {
+    expect(resizeShares([100], 2, false)).toEqual([50, 50])   // used to give 100 + 50
+    for (let n = 1; n <= 20; n++) expect(sum(resizeShares([], n, false))).toBeCloseTo(100)
+  })
+
+  it('keeps edited shares and gives new passengers what is left', () => {
+    expect(resizeShares(['60'], 3, true)).toEqual(['60', 20, 20])
+    expect(resizeShares(['70', '50'], 3, true)).toEqual(['70', '50', 0])
+    expect(resizeShares(['70', '20', '10'], 2, true)).toEqual(['70', '20'])
   })
 })

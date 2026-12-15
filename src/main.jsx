@@ -9,8 +9,6 @@
 //     └─ App  (App.jsx)
 //           └─ api/fuelEconomy.js   ← vehicle MPG lookup
 //           └─ api/gasPrice.js      ← live EIA gas prices
-//           └─ api/tollInflation.js ← BLS CPI multiplier for toll rates
-//           └─ api/counties.js      ← Census Bureau county list
 //           └─ data/gasPrices.js    ← static fallback gas prices
 //           └─ data/tollRates.js    ← per-state toll event cost base rates
 //           └─ components/...      ← all UI sub-components

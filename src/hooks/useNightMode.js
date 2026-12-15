@@ -23,6 +23,8 @@ export function useNightMode() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', isNight ? 'dark' : 'light')
+    // Browser toolbar matches the page background (--bg in App.css)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isNight ? '#10131F' : '#FAFAF7')
   }, [isNight])
 
   return isNight

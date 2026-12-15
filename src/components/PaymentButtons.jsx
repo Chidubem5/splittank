@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { buildSmsUrl } from '../utils/sms'
+import { venmoUrl, cashAppUrl } from '../utils/contact'
 
 function VenmoIcon() {
   return (
@@ -56,18 +57,12 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
   }
 
   function openVenmo() {
-    window.open(
-      `https://venmo.com/u/${venmoHandle}?txn=pay&amount=${amount}&note=Split%20Tank`,
-      '_blank', 'noopener,noreferrer'
-    )
+    window.open(venmoUrl(venmoHandle, amount), '_blank', 'noopener,noreferrer')
     fire('Opening Venmo — recipient and amount pre-filled', 'venmo')
   }
 
   function openCashApp() {
-    window.open(
-      `https://cash.app/$${cashAppHandle}/${amount}`,
-      '_blank', 'noopener,noreferrer'
-    )
+    window.open(cashAppUrl(cashAppHandle, amount), '_blank', 'noopener,noreferrer')
     fire('Opening Cash App — recipient and amount pre-filled', 'cashapp')
   }
 
@@ -82,8 +77,12 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
   // Zelle has no web deep link, so we copy the contact info to clipboard
   // so the passenger can paste it into their bank's Zelle flow.
   async function copyZelle() {
-    try { await navigator.clipboard.writeText(zelleContact) } catch { /* ignore */ }
-    fire(`Copied "${zelleContact}" — paste it into your bank's Zelle`, 'zelle')
+    try {
+      await navigator.clipboard.writeText(zelleContact)
+      fire(`Copied "${zelleContact}" — paste it into your bank's Zelle`, 'zelle')
+    } catch {
+      fire(`Your browser blocked copying. Zelle contact: ${zelleContact}`, 'zelle')
+    }
   }
 
   // SMS is only for Apple Pay (driver's phone number for iMessage).
@@ -94,7 +93,7 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
 
   return (
     <div className="payment-section">
-      <p className="payment-heading">Send your share</p>
+      <h3 className="payment-heading">Send your share</h3>
 
       {hasAny ? (
         <div className="payment-direct-list">
@@ -102,7 +101,7 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
           {venmoHandle && (
             <button
               className="payment-direct-btn"
-              style={{ '--btn-accent': '#3D95CE' }}
+              style={{ '--btn-accent': '#3D95CE', '--btn-text': '#1A1A2E' }}
               onClick={openVenmo}
               aria-label={`Pay $${amount} via Venmo to @${venmoHandle}`}
             >
@@ -115,7 +114,7 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
           {cashAppHandle && (
             <button
               className="payment-direct-btn"
-              style={{ '--btn-accent': '#00C244' }}
+              style={{ '--btn-accent': '#00C244', '--btn-text': '#1A1A2E' }}
               onClick={openCashApp}
               aria-label={`Pay $${amount} via Cash App to $${cashAppHandle}`}
             >
@@ -128,9 +127,9 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
           {smsPhone && (
             <button
               className="payment-direct-btn"
-              style={{ '--btn-accent': '#34C759' }}
+              style={{ '--btn-accent': '#34C759', '--btn-text': '#1A1A2E' }}
               onClick={() => openSMS(smsPhone)}
-              aria-label="Pay via iMessage or SMS"
+              aria-label={`Pay $${amount} via iMessage or SMS`}
             >
               <span className="pdb-icon"><MessageIcon /></span>
               <span className="pdb-text">Pay via iMessage / SMS</span>
