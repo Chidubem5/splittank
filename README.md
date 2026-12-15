@@ -22,7 +22,7 @@ There is no sign in and no account. Every calculation lives in the page and in t
 - **Multistate trips.** A local point in polygon lookup against U.S. Census state boundaries finds every state on the route without an API call per point, then shows a weighted average gas price and suggests where to fill up.
 - **Live gas prices.** AAA daily state averages, with EIA weekly data as the fallback and 2024 static averages if both are down. Prices are cached in the browser.
 - **Toll estimates.** TomTom routing, with an OpenStreetMap toll booth fallback, adjusted for inflation and vehicle type.
-- **Vehicle lookup.** A year, make, model, and trim cascade backed by FuelEconomy.gov, including EPA range and mi/kWh for electric vehicles.
+- **Vehicle lookup.** A year, make, model, and trim cascade backed by FuelEconomy.gov, including EPA range and mi/kWh for electric vehicles. If FuelEconomy.gov is down, the app falls back to a bundled copy of the EPA data in `public/vehicles/`, which `scripts/build-vehicle-data.py` regenerates.
 - **Flexible splits.** Even, driver covered, or custom percentages, with a picker so each passenger can find their own share in a shared link.
 - **Payment deep links.** Venmo and Cash App open with the exact amount filled in. Zelle and Apple Pay are supported, and the driver can text a request directly.
 - **Shareable links.** "Copy link" encodes the whole trip (miles, state, split mode, percentages, payment handles) in the URL, so anyone who opens it sees a complete, payable result.

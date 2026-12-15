@@ -10,6 +10,10 @@
 // Each step depends on the result of the previous one, which is why the
 // UI dropdowns are enabled one at a time as the user makes selections.
 
+// The live API is tried first so newly added cars show up. FuelEconomy.gov does
+// go down, so every call falls back to a copy of the same EPA data in
+// public/vehicles/ (regenerate it with scripts/build-vehicle-data.py).
+
 // Base URL for all API requests
 const BASE = 'https://www.fueleconomy.gov/ws/rest';
 
@@ -28,50 +32,101 @@ function toArray(x) {
   return Array.isArray(x) ? x : [x];
 }
 
+// How long to wait on the live API before using the bundled data
+const TIMEOUT_MS = 5000;
+
+// Set after the first live failure so the remaining dropdowns don't each wait
+// on a service we already know is down. Resets on page reload.
+let liveApiDown = false;
+
+async function fetchLive(path) {
+  if (liveApiDown) throw new Error('FuelEconomy.gov is unavailable');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(`${BASE}${path}`, { headers: HEADERS, signal: controller.signal });
+    if (!res.ok) throw new Error(`FuelEconomy.gov returned ${res.status}`);
+    return await res.json();   // also throws if an HTML outage page comes back as 200
+  } catch (err) {
+    liveApiDown = true;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Bundled files, cached as promises so each one downloads at most once.
+const bundledFiles = new Map();
+
+function loadBundled(name) {
+  if (!bundledFiles.has(name)) {
+    const request = fetch(`/vehicles/${name}.json`).then(res => {
+      if (!res.ok) throw new Error(`No bundled vehicle data for ${name}`);
+      return res.json();
+    });
+    request.catch(() => bundledFiles.delete(name));   // allow a retry
+    bundledFiles.set(name, request);
+  }
+  return bundledFiles.get(name);
+}
+
+// Fetch one menu from the live API, or the bundled copy if that fails or
+// comes back empty.
+async function getMenu(path, fromBundled) {
+  try {
+    const items = toArray((await fetchLive(path))?.menuItem);
+    if (items.length > 0) return items;
+  } catch {
+    // fall through to the bundled data
+  }
+  return fromBundled();
+}
+
+const toMenuItems = values => values.map(value => ({ value, text: value }));
+
 // Fetch all model years, sorted newest first (descending).
-// async/await: "await" pauses execution until the fetch resolves,
-// then continues with the result. Errors bubble up to the caller.
 export async function getYears() {
-  const res = await fetch(`${BASE}/vehicle/menu/year`, { headers: HEADERS });
-  if (!res.ok) throw new Error('Failed to fetch years');
-  const data = await res.json();
-  return toArray(data.menuItem)
+  const items = await getMenu('/vehicle/menu/year',
+    async () => toMenuItems(await loadBundled('years')));
+  return items
     .map(i => i.value)                        // extract just the year string
     .sort((a, b) => Number(b) - Number(a));   // sort descending: 2025, 2024, ...
 }
 
 // Fetch all makes (brands) for a given year, sorted A-Z.
 export async function getMakes(year) {
-  const res = await fetch(`${BASE}/vehicle/menu/make?year=${year}`, { headers: HEADERS });
-  if (!res.ok) throw new Error('Failed to fetch makes');
-  const data = await res.json();
-  return toArray(data.menuItem).map(i => i.value).sort();
+  const items = await getMenu(`/vehicle/menu/make?year=${year}`,
+    async () => toMenuItems(Object.keys(await loadBundled(year))));
+  return items.map(i => i.value).sort();
 }
 
 // Fetch all models for a given year + make.
 // encodeURIComponent() escapes special chars so "General Motors" becomes
 // "General%20Motors" — safe to put in a URL.
 export async function getModels(year, make) {
-  const res = await fetch(
-    `${BASE}/vehicle/menu/model?year=${year}&make=${encodeURIComponent(make)}`,
-    { headers: HEADERS }
-  );
-  if (!res.ok) throw new Error('Failed to fetch models');
-  const data = await res.json();
-  return toArray(data.menuItem).map(i => i.value).sort();
+  const items = await getMenu(
+    `/vehicle/menu/model?year=${year}&make=${encodeURIComponent(make)}`,
+    async () => toMenuItems(Object.keys((await loadBundled(year))[make] ?? {})));
+  return items.map(i => i.value).sort();
 }
 
 // Fetch trim/engine options for a specific model.
 // Returns objects with { value, text } — value is the numeric vehicle ID used
 // to fetch MPG, text is the human-readable label shown in the dropdown.
 export async function getOptions(year, make, model) {
-  const res = await fetch(
-    `${BASE}/vehicle/menu/options?year=${year}&make=${encodeURIComponent(make)}&model=${encodeURIComponent(model)}`,
-    { headers: HEADERS }
-  );
-  if (!res.ok) throw new Error('Failed to fetch options');
-  const data = await res.json();
-  return toArray(data.menuItem).map(i => ({ value: i.value, text: i.text }));
+  const items = await getMenu(
+    `/vehicle/menu/options?year=${year}&make=${encodeURIComponent(make)}&model=${encodeURIComponent(model)}`,
+    async () => ((await loadBundled(year))[make]?.[model] ?? [])
+      .map(trim => ({ value: trim.id, text: trim.text })));
+  return items.map(i => ({ value: i.value, text: i.text }));
+}
+
+// Find one vehicle's record in the bundled data. IDs match the live API's.
+async function getBundledVehicle(id, year) {
+  const trims = Object.values(await loadBundled(year)).flatMap(models => Object.values(models).flat());
+  const vehicle = trims.find(trim => trim.id === String(id));
+  if (!vehicle) throw new Error('Vehicle not found in bundled data');
+  return vehicle;
 }
 
 // Fetch MPG figures for a specific vehicle ID.
@@ -111,10 +166,9 @@ export function estimateTankSize(vclass) {
   return key ? TANK_BY_CLASS[key] : 15  // 15 gal default if class is unrecognised
 }
 
-export async function getVehicleMPG(id) {
-  const res = await fetch(`${BASE}/vehicle/${id}`, { headers: HEADERS });
-  if (!res.ok) throw new Error('Failed to fetch vehicle');
-  const data = await res.json();
+// year is only needed to find the vehicle in the bundled data.
+export async function getVehicleMPG(id, year) {
+  const data = await fetchLive(`/vehicle/${id}`).catch(() => getBundledVehicle(id, year));
 
   const isEV   = data.atvType === 'EV'
   const isPhev = data.atvType === 'PHEV' || data.atvType === 'Plug-in Hybrid'

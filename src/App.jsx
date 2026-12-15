@@ -927,7 +927,7 @@ out geom;`,
   useEffect(() => {
     if (!optionId) return
     setLoadingMpg(true)
-    getVehicleMPG(optionId)
+    getVehicleMPG(optionId, year)
       .then(data => {
         setMpgData(data)
         if (data.isEV) {
