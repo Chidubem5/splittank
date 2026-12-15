@@ -761,6 +761,7 @@ input[type="number"]:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .result-card .result-stats   { order: 2; }
 .result-card .result-actions { order: 3; }
+.result-card .copy-fallback  { order: 4; margin-top: 12px; }
 
 .result-stats {
   display: flex;
