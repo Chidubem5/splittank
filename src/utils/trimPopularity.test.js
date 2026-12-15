@@ -23,4 +23,12 @@ describe('mostCommonTrimIdx', () => {
     ]
     expect(mostCommonTrimIdx(opts)).toBe(0)
   })
+
+  it('reads the wording FuelEconomy.gov uses', () => {
+    expect(mostCommonTrimIdx([
+      { text: 'Man 6-spd, 4 cyl, 2.3 L, Turbo' },
+      { text: 'Auto (S10), 8 cyl, 5.0 L' },
+      { text: 'Auto (S10), 4 cyl, 2.3 L, Turbo' },
+    ])).toBe(2)
+  })
 })

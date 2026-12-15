@@ -39,8 +39,6 @@ src/
   api/
     fuelEconomy.js         — FuelEconomy.gov API (year/make/model/MPG/EV cascade); falls back to public/vehicles/ when it's down
     gasPrice.js            — AAA/EIA gas price resolution + county→metro-area mapping
-    tollInflation.js       — BLS CPI-U year-over-year multiplier (7-day cache)
-    counties.js            — Census Bureau county list for the county dropdown
 
   data/
     gasPrices.js            — static 2024 fallback gas prices by state

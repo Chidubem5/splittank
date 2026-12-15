@@ -6,13 +6,13 @@
 export function trimPopularityScore(text) {
   const t = text.toLowerCase()
   let s = 0
-  if (/\b4-?cyl\b|\bi-?4\b/.test(t))              s += 4
-  if (/\b3-?cyl\b|\bi-?3\b/.test(t))              s += 3
-  if (/\b6-?cyl\b|\bv-?6\b/.test(t))              s -= 1
-  if (/\b8-?cyl\b|\bv-?8\b/.test(t))              s -= 3
-  if (/\b(10|12)-?cyl\b|\bv-?1[02]\b/.test(t))   s -= 5
+  if (/\b4[- ]?cyl\b|\bi-?4\b/.test(t))              s += 4
+  if (/\b3[- ]?cyl\b|\bi-?3\b/.test(t))              s += 3
+  if (/\b6[- ]?cyl\b|\bv-?6\b/.test(t))              s -= 1
+  if (/\b8[- ]?cyl\b|\bv-?8\b/.test(t))              s -= 3
+  if (/\b(10|12)[- ]?cyl\b|\bv-?1[02]\b/.test(t))   s -= 5
   if (/\bawd\b|\b4wd\b|\b4x4\b|\ball.?wheel/.test(t)) s -= 2
-  if (/\bmanual\b|\bm\/t\b/.test(t))              s -= 2
+  if (/\bman(ual)?\b|\bm\/t\b/.test(t))             s -= 2
   if (/\bphev\b|\bplug.?in\b/.test(t))            s -= 1
   if (/\bhybrid\b/.test(t))                       s -= 1
   if (/\belectric\b|\bbev\b/.test(t))             s -= 2

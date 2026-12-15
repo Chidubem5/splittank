@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { buildSmsUrl } from '../utils/sms'
+import { venmoUrl, cashAppUrl } from '../utils/contact'
 
 function VenmoIcon() {
   return (
@@ -56,18 +57,12 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
   }
 
   function openVenmo() {
-    window.open(
-      `https://venmo.com/u/${venmoHandle}?txn=pay&amount=${amount}&note=Split%20Tank`,
-      '_blank', 'noopener,noreferrer'
-    )
+    window.open(venmoUrl(venmoHandle, amount), '_blank', 'noopener,noreferrer')
     fire('Opening Venmo — recipient and amount pre-filled', 'venmo')
   }
 
   function openCashApp() {
-    window.open(
-      `https://cash.app/$${cashAppHandle}/${amount}`,
-      '_blank', 'noopener,noreferrer'
-    )
+    window.open(cashAppUrl(cashAppHandle, amount), '_blank', 'noopener,noreferrer')
     fire('Opening Cash App — recipient and amount pre-filled', 'cashapp')
   }
 

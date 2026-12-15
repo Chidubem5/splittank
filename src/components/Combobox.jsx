@@ -1,74 +1,94 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useId } from 'react'
 
-export default function Combobox({ options, value, onChange, placeholder, disabled }) {
-  const [open, setOpen]           = useState(false)
+const sameText = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
+
+// Text box with a filtered dropdown. `onChange` fires on every keystroke; text
+// that matches an option in any capitalization is passed on as that option.
+export default function Combobox({ id, options, value, onChange, placeholder, disabled }) {
+  const [open, setOpen]               = useState(false)
   const [highlighted, setHighlighted] = useState(-1)
-  const containerRef  = useRef(null)
-  const prevDisabled  = useRef(disabled)
+  const [typed, setTyped]             = useState(false)  // false = list everything, even with a value picked
+  const containerRef = useRef(null)
+  const listRef      = useRef(null)
+  const prevDisabled = useRef(disabled)
+  const listId       = useId()
 
-  const filtered = options.filter(o =>
-    o.toString().toLowerCase().includes(value.toString().toLowerCase())
-  )
+  const filtered = typed
+    ? options.filter(o => o.toLowerCase().includes(value.toLowerCase().trim()))
+    : options
+  const showList  = open && !disabled && options.length > 0
+  const notInList = !open && !disabled && value !== '' && options.length > 0 && !options.includes(value)
 
-  // Auto-open when disabled transitions true→false (e.g. models finish loading
-  // while the input already has focus from the previous field's selection).
+  // Open the next field's list once its options load (e.g. models after a make).
   useEffect(() => {
-    if (prevDisabled.current && !disabled && options.length > 0) {
-      setOpen(true)
-    }
+    if (prevDisabled.current && !disabled && options.length > 0 && !value) setOpen(true)
     prevDisabled.current = disabled
-  }, [disabled, options])
+  }, [disabled, options, value])
 
   useEffect(() => {
-    function onOutsideClick(e) {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        setOpen(false)
-      }
+    function onOutsidePress(e) {
+      if (!containerRef.current?.contains(e.target)) setOpen(false)
     }
-    document.addEventListener('mousedown', onOutsideClick)
-    return () => document.removeEventListener('mousedown', onOutsideClick)
+    document.addEventListener('pointerdown', onOutsidePress)
+    return () => document.removeEventListener('pointerdown', onOutsidePress)
   }, [])
 
+  // Keep the highlighted option visible while arrowing through a long list.
+  useEffect(() => {
+    if (showList && highlighted >= 0) listRef.current?.children[highlighted]?.scrollIntoView({ block: 'nearest' })
+  }, [showList, highlighted])
+
+  function openList() {
+    if (disabled || open) return
+    setTyped(false)
+    setHighlighted(options.indexOf(value))
+    setOpen(true)
+  }
+
   function handleChange(e) {
-    onChange(e.target.value)
+    const text = e.target.value
+    onChange(options.find(o => sameText(o, text.trim())) ?? text)
+    setTyped(true)
     setOpen(true)
     setHighlighted(-1)
   }
 
-  function handleSelect(option) {
+  function select(option) {
     onChange(option)
+    setTyped(false)
     setOpen(false)
-    setHighlighted(-1)
   }
 
   function handleKeyDown(e) {
-    if (!open) {
-      if (e.key === 'ArrowDown') { setOpen(true); setHighlighted(0) }
-      return
-    }
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      setHighlighted(h => Math.min(h + 1, filtered.length - 1))
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setHighlighted(h => Math.max(h - 1, 0))
-    } else if (e.key === 'Enter' && highlighted >= 0) {
-      e.preventDefault()
-      handleSelect(filtered[highlighted])
+      if (!open) return openList()
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      setHighlighted(h => Math.max(0, Math.min(h + step, filtered.length - 1)))
+    } else if (e.key === 'Enter' && open) {
+      const pick = filtered[highlighted] ?? (filtered.length === 1 ? filtered[0] : null)
+      if (pick) { e.preventDefault(); select(pick) }
     } else if (e.key === 'Escape') {
       setOpen(false)
     }
   }
 
-  const showDropdown = open && filtered.length > 0 && !disabled
-
   return (
     <div className="combobox" ref={containerRef}>
       <input
+        id={id}
         type="text"
+        role="combobox"
+        aria-expanded={showList}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={showList && highlighted >= 0 ? `${listId}-${highlighted}` : undefined}
+        aria-invalid={notInList || undefined}
         value={value}
         onChange={handleChange}
-        onFocus={() => { if (!disabled) setOpen(true) }}
+        onFocus={e => { e.target.select(); openList() }}
+        onClick={openList}
+        onBlur={() => setOpen(false)}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
         disabled={disabled}
@@ -76,14 +96,19 @@ export default function Combobox({ options, value, onChange, placeholder, disabl
         autoCorrect="off"
         spellCheck={false}
       />
-      {showDropdown && (
-        <ul className="combobox-list" role="listbox">
+      {showList && filtered.length === 0 && (
+        <p className="combobox-list combobox-empty" role="status">No matches</p>
+      )}
+      {showList && filtered.length > 0 && (
+        <ul className="combobox-list" role="listbox" id={listId} ref={listRef}>
           {filtered.map((option, i) => (
             <li
               key={option}
+              id={`${listId}-${i}`}
               role="option"
+              aria-selected={option === value}
               className={`combobox-option${i === highlighted ? ' highlighted' : ''}`}
-              onMouseDown={() => handleSelect(option)}
+              onMouseDown={e => { e.preventDefault(); select(option) }}   // preventDefault keeps focus in the box
               onMouseEnter={() => setHighlighted(i)}
             >
               {option}
@@ -91,6 +116,7 @@ export default function Combobox({ options, value, onChange, placeholder, disabl
           ))}
         </ul>
       )}
+      {notInList && <p className="combobox-hint">Pick one from the list</p>}
     </div>
   )
 }

@@ -583,6 +583,9 @@ input[type="number"]:disabled { opacity: 0.45; cursor: not-allowed; }
   user-select: none;
 }
 
+.combobox-empty { padding: 11px 13px; font-size: 0.95rem; color: var(--text-muted); }
+.combobox-hint  { margin-top: 4px; font-size: 0.8rem; color: var(--red); }
+
 .combobox-option.highlighted {
   background: var(--blue-light);
   color: var(--blue-dark);
