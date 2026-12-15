@@ -130,11 +130,18 @@ const COUNTY_METRO = {
   'thurston|Washington': 'Y48SE',
 }
 
-// States that have at least one county mapped to a metro area price.
-// Used by the UI to decide whether to show the county dropdown at all.
-export const METRO_STATES = new Set(
-  Object.keys(COUNTY_METRO).map(k => k.split('|')[1])
-)
+// Metro areas with their own EIA price in a state: [{ code, label }], or [].
+export function metrosForState(stateName) {
+  const codes = Object.entries(COUNTY_METRO)
+    .filter(([key]) => key.endsWith(`|${stateName}`))
+    .map(([, code]) => code)
+  return [...new Set(codes)].map(code => ({ code, label: METRO_LABELS[code] }))
+}
+
+// The metro area code a county belongs to, or '' if it has no metro price.
+export function metroForCounty(county, stateName) {
+  return (county && COUNTY_METRO[`${normalizeCounty(county)}|${stateName}`]) || ''
+}
 
 // ─────────────────────────────────────────
 // normalizeCounty
@@ -283,13 +290,9 @@ export async function fetchAllStatePrices() {
 //   3. EIA state/PADD  — weekly fallback; PADD can skew for outlier states like AK
 // Returns { price, period, label, source } or null (caller uses static fallback).
 // ─────────────────────────────────────────
-export async function fetchStateGasPrice(stateName, county = null) {
+export async function fetchStateGasPrice(stateName, metroArea = '') {
   const area = STATE_AREA[stateName]
   if (!area) return null
-
-  const metroArea = county
-    ? (COUNTY_METRO[`${normalizeCounty(county)}|${stateName}`] ?? null)
-    : null
 
   // ── Level 1: EIA metro (most granular — city-level accuracy) ─────────────
   if (metroArea) {

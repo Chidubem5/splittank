@@ -10,10 +10,8 @@
 //  api/gasPrice.js      → live $/gallon from EIA weekly data with 24-hr cache
 //                          Falls back to data/gasPrices.js when API unavailable
 //  data/gasPrices.js    → hardcoded state-average prices used as offline fallback
-//  api/tollInflation.js → BLS CPI-U year-over-year multiplier (7-day cache)
 //                          Applied to data/tollRates.js base rates in estimateTolls()
 //  data/tollRates.js    → per-state toll event cost (base year: 2024 calibration)
-//  api/counties.js      → Census Bureau county list for the county dropdown
 //
 // ── HOW RESULTS ARE COMPUTED ──────────────────────────────────────────────────
 //  1. miles (from route or manual input)
@@ -30,13 +28,11 @@
 //   ├─ PaymentButtons    (Venmo / Cash App / Zelle / Apple Pay deep links)
 //   └─ RoadGallery       (three illustrated panels at page bottom)
 
-import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { getYears, getMakes, getModels, getOptions, getVehicleMPG, estimateTankSize } from './api/fuelEconomy'
 import { STATE_GAS_PRICES } from './data/gasPrices'      // offline fallback prices
 import { getTollRate, TOLL_RATE_PER_MILE } from './data/tollRates'
-import { fetchTollInflationMultiplier } from './api/tollInflation'  // BLS CPI multiplier
-import { fetchStateGasPrice, fetchAllStatePrices, normalizeCounty, METRO_STATES } from './api/gasPrice'
-import { fetchCounties } from './api/counties'             // Census Bureau county list
+import { fetchStateGasPrice, fetchAllStatePrices, metrosForState, metroForCounty } from './api/gasPrice'
 import Combobox from './components/Combobox'               // custom typeahead input (replaces <datalist>)
 import PlaceAutocomplete from './components/PlaceAutocomplete'
 import { expandAcronym } from './data/acronyms'
@@ -46,7 +42,7 @@ import RoadGallery from './components/RoadGallery'         // three illustrated 
 import PaymentButtons from './components/PaymentButtons'   // Venmo/CashApp/Zelle/Apple Pay buttons
 import NumberInput from './components/NumberInput'
 import { buildSmsUrl } from './utils/sms'
-import { isEmail, buildMailtoUrl } from './utils/contact'
+import { isEmail, buildMailtoUrl, cleanHandle, venmoUrl, cashAppUrl } from './utils/contact'
 import { computeSplit, resizeShares } from './utils/computeSplit'
 import { buildShareParams, parseShareParams, MAX_PASSENGERS } from './utils/shareLink'
 import { positive } from './utils/number'
@@ -57,6 +53,11 @@ import { mostCommonTrimIdx } from './utils/trimPopularity'
 const GasPriceMap        = lazy(() => import('./components/GasPriceMap'))
 const ElectricityRateMap = lazy(() => import('./components/ElectricityRateMap'))
 import './App.css'
+
+// Dropdown text for a trim. The default is a guess from the engine and gearbox,
+// not sales data, so it says so.
+const trimLabel = (opts, i) =>
+  opts.length > 1 && i === mostCommonTrimIdx(opts) ? `${opts[i].text} (best guess)` : opts[i].text
 
 export default function App() {
 
@@ -94,7 +95,6 @@ export default function App() {
   const [options,       setOptions]       = useState([])    // trim/engine variants
   const [optionId,      setOptionId]      = useState('')    // selected trim's numeric ID
   const [optionText,    setOptionText]    = useState('')    // display text for typeable trim field
-  const commonTrimIdx = useMemo(() => mostCommonTrimIdx(options), [options])
   const [mpgData,       setMpgData]       = useState(null)  // { city, highway, combined }
   const [mpgType,       setMpgType]       = useState('combined') // which MPG tab is active
   const [loadingMpg,    setLoadingMpg]    = useState(false)
@@ -108,11 +108,15 @@ export default function App() {
   const [passengers,    setPassengers]   = useState(1)       // number of passengers (not driver)
   const [splitMode,     setSplitMode]    = useState('even')  // 'even' or 'cover'
 
-  // ── Driver payment handles (arrays to support multiple contacts per method) ─
-  const [venmoHandles,   setVenmoHandles]   = useState([''])
-  const [cashAppHandles, setCashAppHandles] = useState([''])
-  const [zelleContacts,  setZelleContacts]  = useState([''])
-  const [appleContacts,  setAppleContacts]  = useState([''])
+  // ── Driver payment info ───────────────────────────────────────────────────
+  const [venmoInput,   setVenmoInput]   = useState('')
+  const [cashAppInput, setCashAppInput] = useState('')
+  const [zelleInput,   setZelleInput]   = useState('')
+  const [appleInput,   setAppleInput]   = useState('')
+  const venmo   = cleanHandle(venmoInput)
+  const cashApp = cleanHandle(cashAppInput)
+  const zelle   = zelleInput.trim()
+  const apple   = appleInput.trim()
 
   // ── Passenger phone numbers for payment requests ──────────────────────────
   const [passengerContacts, setPassengerContacts] = useState([''])  // phone or email, per row
@@ -143,10 +147,8 @@ export default function App() {
   const [detectingStates, setDetectingStates] = useState(false)
   const [tankGallons,     setTankGallons]     = useState('')   // optional tank size for pit-stop calc
 
-  // ── County state ──────────────────────────────────────────────────────────
-  const [county,         setCounty]         = useState('')   // selected county name
-  const [counties,       setCounties]       = useState([])   // list of all counties for the state
-  const [loadingCounties,setLoadingCounties]= useState(false)
+  // EIA metro area code (e.g. 'Y05LA'), or '' for the state average
+  const [metro, setMetro] = useState('')
 
   // ── Geolocation state ─────────────────────────────────────────────────────
   const [detectingLocation,    setDetectingLocation]    = useState(false)
@@ -208,8 +210,8 @@ export default function App() {
       if (link.efficiency) { setShowManual(true); setManualMpg(link.efficiency) }
     }
     if (link.customShares.length) { setCustomShares(link.customShares); setSharesEdited(true) }
-    if (link.venmo)   setVenmoHandles([link.venmo])
-    if (link.cashApp) setCashAppHandles([link.cashApp])
+    if (link.venmo)   setVenmoInput(link.venmo)
+    if (link.cashApp) setCashAppInput(link.cashApp)
   }, [])
 
   // Keep one custom share per passenger.
@@ -226,8 +228,7 @@ export default function App() {
       miles, state, isEV, gasPrice, electricityRate, passengers, splitMode, customShares,
       roundTrip, tolls,
       efficiency: liveResult?.efficiency,
-      venmo:   venmoHandles.find(h => h.trim()),
-      cashApp: cashAppHandles.find(h => h.trim()),
+      venmo, cashApp,
       perPerson: liveResult?.perPerson,
     })
     return `${window.location.origin}${window.location.pathname}${params ? `?${params}` : ''}`
@@ -262,13 +263,6 @@ export default function App() {
     navigator.share({ title: 'Split Tank', url: shareUrl }).catch(() => {})
   }
 
-  // ── Contact array helpers ─────────────────────────────────────────────────
-  function addContact(setter)         { setter(prev => [...prev, '']) }
-  function removeContact(setter, idx) { setter(prev => prev.filter((_, i) => i !== idx)) }
-  function updateContact(setter, idx, val) {
-    setter(prev => prev.map((v, i) => i === idx ? val : v))
-  }
-
   // Build and open a pre-filled SMS or email to a passenger asking them to pay
   // their share — routed by what the driver typed, same "phone or email"
   // pattern the Zelle field already uses. Picks the best available payment
@@ -278,9 +272,6 @@ export default function App() {
   // in custom-split mode each passenger owes a different amount (customAmounts[idx]),
   // so it must NOT fall back to result.perPerson, which is only passenger 0's share.
   function sendPaymentRequest(contact, result, idx) {
-    const venmo    = venmoHandles.find(h => h.trim())
-    const cashApp  = cashAppHandles.find(h => h.trim())
-    const zelle    = zelleContacts.find(c => c.trim())
     const owed     = result.splitMode === 'custom'
       ? (result.customAmounts?.[idx] ?? result.perPerson)
       : result.perPerson
@@ -288,11 +279,11 @@ export default function App() {
     const tripInfo = `${Math.round(result.miles)}-mile trip, ${result.mpg} ${result.isEV ? 'mi/kWh' : 'mpg'}`
     let msg
     if (venmo) {
-      msg = `Hey! Your gas share for our ${tripInfo} is $${amount}. Tap to pay on Venmo: https://venmo.com/u/${venmo}?txn=pay&amount=${amount}&note=Split%20Tank — or search @${venmo} in the Venmo app.`
+      msg = `Hey! Your gas share for our ${tripInfo} is $${amount}. Tap to pay on Venmo: ${venmoUrl(venmo, amount)} — or search @${venmo} in the Venmo app.`
     } else if (cashApp) {
-      msg = `Hey! Your gas share for our ${tripInfo} is $${amount}. Tap to pay on Cash App: https://cash.app/$${cashApp}/${amount} — or search $${cashApp} in Cash App.`
+      msg = `Hey! Your gas share for our ${tripInfo} is $${amount}. Tap to pay on Cash App: ${cashAppUrl(cashApp, amount)} — or search $${cashApp} in Cash App.`
     } else if (zelle) {
-      msg = `Hey! Your gas share for our ${tripInfo} is $${amount}. You can Zelle me at ${zelle.trim()} — calculated on Split Tank (splittank.com)`
+      msg = `Hey! Your gas share for our ${tripInfo} is $${amount}. You can Zelle me at ${zelle} — calculated on Split Tank (splittank.com)`
     } else {
       msg = `Hey! Your gas share for our ${tripInfo} is $${amount}. Pay me back when you get a chance — calculated on Split Tank (splittank.com)`
     }
@@ -441,7 +432,7 @@ export default function App() {
   // Estimates toll costs for a route.
   // Primary:  TomTom Routing API — detects toll road sections, estimates cost by mileage.
   //           Requires TOMTOM_KEY in Vercel env vars (server-side only).
-  // Fallback: OSM node + way detection — inflation-adjusted per-event/per-mile rates.
+  // Fallback: OSM node + way detection with per-event/per-mile rates.
   async function estimateTolls(routeCoords, vehicleType = tollVehicleType) {
     if (!routeCoords?.length) return null
 
@@ -449,23 +440,20 @@ export default function App() {
     try {
       const first = routeCoords[0]
       const last  = routeCoords[routeCoords.length - 1]
-      const [r, inflationMult] = await Promise.all([
-        fetch('/api/tolls', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fromLat: first[1], fromLon: first[0],
-            toLat:   last[1],  toLon:   last[0],
-            vehicleType,
-          }),
+      const r = await fetch('/api/tolls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fromLat: first[1], fromLon: first[0],
+          toLat:   last[1],  toLon:   last[0],
+          vehicleType,
         }),
-        fetchTollInflationMultiplier(),
-      ])
+      })
       if (r.ok) {
         const data = await r.json()
         if (data.tollMiles != null) {
           const baseRate = TOLL_RATE_PER_MILE[vehicleType] ?? TOLL_RATE_PER_MILE['2AxlesAuto']
-          return parseFloat((data.tollMiles * baseRate * inflationMult).toFixed(2))
+          return parseFloat((data.tollMiles * baseRate).toFixed(2))
         }
       }
     } catch {}
@@ -479,7 +467,7 @@ export default function App() {
     const shortRoute = (n - s) < 3 && (e - w) < 3
 
     const mid = routeCoords[Math.floor(routeCoords.length / 2)]
-    const [overpassRes, geoRes, inflationMultiplier] = await Promise.all([
+    const [overpassRes, geoRes] = await Promise.all([
       fetch('https://overpass-api.de/api/interpreter', {
         method: 'POST',
         body: `[out:json][timeout:30];
@@ -497,7 +485,6 @@ out geom;`,
         `https://nominatim.openstreetmap.org/reverse?lat=${mid[1]}&lon=${mid[0]}&format=json`,
         { headers: { 'Accept-Language': 'en' } }
       ).catch(() => null),
-      fetchTollInflationMultiplier(),
     ])
 
     const elements = (await overpassRes.json()).elements || []
@@ -505,7 +492,7 @@ out geom;`,
 
     const geoData   = geoRes ? await geoRes.json().catch(() => null) : null
     const stateName = geoData?.address?.state ?? null
-    const ratePerEvent = getTollRate(stateName) * inflationMultiplier
+    const ratePerEvent = getTollRate(stateName)
 
     const NEAR = 0.002    // ~200 m — must be very close to route to count
     const CLUSTER = 0.001 // ~100 m — nearby booths in same plaza = one event
@@ -526,7 +513,7 @@ out geom;`,
     // ── Toll ways: electronically-tolled highway segments ──────────────────
     // For each way, find its geometry points that sit near the route,
     // sum the distances between consecutive on-route points → miles of toll road.
-    const PER_MILE_RATE = 0.10 * inflationMultiplier  // ~$0.10/mile US average
+    const PER_MILE_RATE = 0.10  // ~$0.10/mile US average
     let wayMiles = 0
     for (const el of elements.filter(el => el.type === 'way')) {
       const onRoute = (el.geometry || []).filter(pt =>
@@ -686,7 +673,7 @@ out geom;`,
         setDetectingStates(false)
         if (!result) return
         setRouteSegments(result.segments)
-        if (result.segments[0]?.state) setState(result.segments[0].state)
+        if (result.segments[0]?.state) selectState(result.segments[0].state)
         // One state: the regular state average applies.
         if (result.segments.length > 1) setRouteGas(result.weightedPrice.toFixed(2))
       }).catch(() => { if (!isStale()) setDetectingStates(false) })
@@ -722,26 +709,11 @@ out geom;`,
     return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   }
 
-  // Reload the county list whenever the selected state changes.
-  // The dependency array [state] means this effect re-runs each time `state` changes.
-  useEffect(() => {
-    setCounty('')    // clear the previously selected county
-    setCounties([])
-    if (!state) return
-    setLoadingCounties(true)
-    fetchCounties(state)
-      .then(list => { setCounties(list); setLoadingCounties(false) })
-      .catch(() => setLoadingCounties(false))
-  }, [state])
-
-  // After counties load, auto-select the county that GPS detected.
-  // normalizeCounty strips "County" suffix so "Harris County" matches "harris".
-  useEffect(() => {
-    if (!detectedLocation?.county || counties.length === 0 || county) return
-    const detected = normalizeCounty(detectedLocation.county)
-    const match = counties.find(c => normalizeCounty(c) === detected)
-    if (match) setCounty(match)
-  }, [counties, detectedLocation])
+  // Switch state, keeping the metro area only if it also covers the new state.
+  function selectState(name) {
+    setState(name)
+    setMetro(prev => metrosForState(name).some(m => m.code === prev) ? prev : '')
+  }
 
   // Returns device/browser-specific steps for re-enabling location access.
   // Shown only when the permission is blocked — keeps the message actionable.
@@ -806,6 +778,7 @@ out geom;`,
 
           if (stateName && STATE_GAS_PRICES[stateName]) {
             setState(stateName)
+            setMetro(metroForCounty(county, stateName))
             setDetectedLocation({ city, county, state: stateName })
             setShowManualState(false)
           } else {
@@ -858,6 +831,7 @@ out geom;`,
       const county = addr.county || addr.city_district || null
       if (stateName && STATE_GAS_PRICES[stateName]) {
         setState(stateName)
+        setMetro(metroForCounty(county, stateName))
         setDetectedLocation({ city, county, state: stateName })
         setShowManualState(false)
       } else {
@@ -902,7 +876,7 @@ out geom;`,
       .finally(() => setLoadingModels(false))
   }, [make, makes])
 
-  // Model → fetch trims; auto-select if only one exists.
+  // Model → fetch trims and pick the likeliest one.
   useEffect(() => {
     if (!model || !models.includes(model)) return
     setOptions([]); setOptionId(''); setOptionText(''); setMpgData(null); setCarError('')
@@ -910,10 +884,11 @@ out geom;`,
     getOptions(year, make, model)
       .then(opts => {
         setOptions(opts)
-        if (opts.length === 1) {
-          setOptionId(opts[0].value)
-          setOptionText(opts[0].text)
-        } else setLoadingMpg(false)
+        if (opts.length === 0) return setLoadingMpg(false)
+        // Start on the likeliest trim so the MPG fills in; it can be changed
+        const best = mostCommonTrimIdx(opts)
+        setOptionId(opts[best].value)
+        setOptionText(trimLabel(opts, best))
       })
       .catch(() => {
         setCarError('Could not load trims.')
@@ -947,19 +922,19 @@ out geom;`,
       .finally(() => setLoadingMpg(false))
   }, [optionId])
 
-  // Fetch the live gas price whenever state, county, or EV-mode changes.
+  // Fetch the live gas price whenever state, metro area, or EV-mode changes.
   // A typed or route price takes precedence over it. Skipped in EV mode
   // (electricity rate is entered manually). Including isEV in deps means toggling
   // EV off automatically re-fetches the state gas price.
   useEffect(() => {
     if (!state || isEV) return
-    // Guards against a stale response overwriting a newer one: if state/county
+    // Guards against a stale response overwriting a newer one: if state/metro
     // changes again before this fetch resolves, `cancelled` skips applying it.
     let cancelled = false
     setLivePriceDate(null)
     setLivePriceLabel(null)
     setLivePriceSource(null)
-    fetchStateGasPrice(state, county || null).then(result => {
+    fetchStateGasPrice(state, metro).then(result => {
       if (cancelled) return
       if (result) {
         setAverageGas(result.price.toFixed(2))
@@ -971,7 +946,7 @@ out geom;`,
       }
     })
     return () => { cancelled = true }
-  }, [state, county, isEV])
+  }, [state, metro, isEV])
 
   // Estimate tolls for each new route, and again when the vehicle type changes
   // (trucks pay different rates). `cancelled` drops a slow, outdated estimate.
@@ -1327,8 +1302,8 @@ out geom;`,
                 {/* Show the manual state dropdown only if location failed or user chose it */}
                 {showManualState ? (
                   <div className="manual-state-row">
-                    <select value={state} onChange={e => setState(e.target.value)}>
-                      <option value="">Select a state...</option>
+                    <select value={state} onChange={e => selectState(e.target.value)}>
+                      <option value="">Select a state…</option>
                       {Object.keys(STATE_GAS_PRICES).sort().map(s => (
                         <option key={s} value={s}>{s}</option>
                       ))}
@@ -1343,26 +1318,14 @@ out geom;`,
             )}
           </div>
 
-          {/* County dropdown — only shown for states with metro-level EIA data.
-              For all other states every county maps to the same regional average,
-              so the dropdown would be decorative noise. */}
-          {state && METRO_STATES.has(state) && (
+          {/* Only some states have metro areas with their own EIA price */}
+          {!isEV && metrosForState(state).length > 0 && (
             <div className="field county-field">
-              <label>County</label>
-              <select
-                value={county}
-                onChange={e => setCounty(e.target.value)}
-                disabled={loadingCounties}
-              >
-                <option value="">
-                  {loadingCounties ? 'Loading…' : 'All counties (state average)'}
-                </option>
-                {counties.map(c => <option key={c} value={c}>{c}</option>)}
+              <label htmlFor="metro">Metro area</label>
+              <select id="metro" value={metro} onChange={e => setMetro(e.target.value)}>
+                <option value="">State average</option>
+                {metrosForState(state).map(m => <option key={m.code} value={m.code}>{m.label}</option>)}
               </select>
-              {/* Show which metro area data source is being used */}
-              {county && livePriceLabel && (
-                <p className="county-note">Using {livePriceLabel} prices</p>
-              )}
             </div>
           )}
 
@@ -1392,13 +1355,6 @@ out geom;`,
                   </span>
                 ) : null}
               </label>
-
-              {(county || detectedLocation?.county) && !customGas && !livePriceLabel && (
-                <p className="county-note">
-                  {county || detectedLocation.county} — using {state} weekly average.
-                  Tap the price to enter your local pump price.
-                </p>
-              )}
 
               <div className="gas-price-row">
                 <NumberInput
@@ -1467,16 +1423,13 @@ out geom;`,
                 <div className="field">
                   <label>Trim / Engine</label>
                   <Combobox
-                    options={options.map((o, i) =>
-                      i === commonTrimIdx ? `${o.text} (Most Common)` : o.text
-                    )}
+                    options={options.map((_, i) => trimLabel(options, i))}
                     value={optionText}
                     onChange={text => {
                       setOptionText(text)
-                      const match = options.find((o, i) =>
-                        text === (i === commonTrimIdx ? `${o.text} (Most Common)` : o.text)
-                      )
-                      setOptionId(match ? match.value : '')
+                      const i = options.findIndex((_, n) => trimLabel(options, n) === text)
+                      setOptionId(i === -1 ? '' : options[i].value)
+                      if (i === -1) setMpgData(null)
                     }}
                     placeholder="Type or select trim…"
                   />
@@ -1484,7 +1437,7 @@ out geom;`,
               )}
             </>
 
-          {loadingMpg && <p className="loading-text">Loading vehicle data...</p>}
+          {loadingMpg && <p className="loading-text">Loading vehicle data…</p>}
           {carError && !loadingMpg && <p className="car-error">{carError}</p>}
 
           {/* EV mode: EPA badges + mi/kWh input */}
@@ -1871,85 +1824,64 @@ out geom;`,
             Optional — fill in the driver's handles so passengers get a direct pay link.
           </p>
 
-          {/* Payment handle inputs — each method supports multiple contacts */}
           <div className="payment-handles">
-
-            {/* Venmo */}
             <div className="field">
-              <label>Venmo username</label>
-              {venmoHandles.map((h, i) => (
-                <div className="handle-input-row multi-contact-row" key={i}>
-                  <span className="handle-prefix venmo-prefix">@</span>
-                  <input
-                    type="text"
-                    placeholder="username"
-                    value={h}
-                    onChange={e => updateContact(setVenmoHandles, i, e.target.value.replace(/^@/, ''))}
-                  />
-                  {venmoHandles.length > 1 && (
-                    <button type="button" className="remove-contact-btn" onClick={() => removeContact(setVenmoHandles, i)}>✕</button>
-                  )}
-                </div>
-              ))}
-              <button type="button" className="add-contact-btn" onClick={() => addContact(setVenmoHandles)}>+ add</button>
+              <label htmlFor="venmo">Venmo username</label>
+              <div className="handle-input-row">
+                <span className="handle-prefix venmo-prefix" aria-hidden="true">@</span>
+                <input
+                  id="venmo"
+                  type="text"
+                  placeholder="username"
+                  value={venmoInput}
+                  onChange={e => setVenmoInput(e.target.value)}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+              </div>
             </div>
-
-            {/* Cash App */}
             <div className="field">
-              <label>Cash App $cashtag</label>
-              {cashAppHandles.map((h, i) => (
-                <div className="handle-input-row multi-contact-row" key={i}>
-                  <span className="handle-prefix cashapp-prefix">$</span>
-                  <input
-                    type="text"
-                    placeholder="cashtag"
-                    value={h}
-                    onChange={e => updateContact(setCashAppHandles, i, e.target.value.replace(/^\$/, ''))}
-                  />
-                  {cashAppHandles.length > 1 && (
-                    <button type="button" className="remove-contact-btn" onClick={() => removeContact(setCashAppHandles, i)}>✕</button>
-                  )}
-                </div>
-              ))}
-              <button type="button" className="add-contact-btn" onClick={() => addContact(setCashAppHandles)}>+ add</button>
+              <label htmlFor="cashapp">Cash App $cashtag</label>
+              <div className="handle-input-row">
+                <span className="handle-prefix cashapp-prefix" aria-hidden="true">$</span>
+                <input
+                  id="cashapp"
+                  type="text"
+                  placeholder="cashtag"
+                  value={cashAppInput}
+                  onChange={e => setCashAppInput(e.target.value)}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+              </div>
             </div>
-
-            {/* Zelle */}
             <div className="field">
-              <label>Zelle</label>
-              {zelleContacts.map((c, i) => (
-                <div className="multi-contact-row" key={i}>
-                  <input
-                    type="text"
-                    placeholder="phone or email"
-                    value={c}
-                    onChange={e => updateContact(setZelleContacts, i, e.target.value)}
-                  />
-                  {zelleContacts.length > 1 && (
-                    <button type="button" className="remove-contact-btn" onClick={() => removeContact(setZelleContacts, i)}>✕</button>
-                  )}
-                </div>
-              ))}
-              <button type="button" className="add-contact-btn" onClick={() => addContact(setZelleContacts)}>+ add</button>
+              <label htmlFor="zelle">Zelle</label>
+              <input
+                  id="zelle"
+                  type="text"
+                  placeholder="phone or email"
+                  value={zelleInput}
+                  onChange={e => setZelleInput(e.target.value)}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
             </div>
-
-            {/* Apple Pay */}
             <div className="field">
-              <label>Apple Pay</label>
-              {appleContacts.map((c, i) => (
-                <div className="multi-contact-row" key={i}>
-                  <input
-                    type="text"
-                    placeholder="phone number"
-                    value={c}
-                    onChange={e => updateContact(setAppleContacts, i, e.target.value)}
-                  />
-                  {appleContacts.length > 1 && (
-                    <button type="button" className="remove-contact-btn" onClick={() => removeContact(setAppleContacts, i)}>✕</button>
-                  )}
-                </div>
-              ))}
-              <button type="button" className="add-contact-btn" onClick={() => addContact(setAppleContacts)}>+ add</button>
+              <label htmlFor="applepay">Apple Pay</label>
+              <input
+                  id="applepay"
+                  type="tel"
+                  placeholder="phone number"
+                  value={appleInput}
+                  onChange={e => setAppleInput(e.target.value)}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
             </div>
           </div>
 
@@ -1977,10 +1909,10 @@ out geom;`,
                     ? (liveResult.customAmounts?.[Math.min(viewerShareIdx, liveResult.customAmounts.length - 1)] ?? liveResult.perPerson)
                     : liveResult.perPerson
                 ).toFixed(2)}
-                venmoHandle={venmoHandles.find(h => h.trim()) || ''}
-                cashAppHandle={cashAppHandles.find(h => h.trim()) || ''}
-                zelleContact={zelleContacts.find(c => c.trim()) || ''}
-                appleContact={appleContacts.find(c => c.trim()) || ''}
+                venmoHandle={venmo}
+                cashAppHandle={cashApp}
+                zelleContact={zelle}
+                appleContact={apple}
               />
             </>
           ) : (
@@ -2037,18 +1969,12 @@ out geom;`,
               })}
 
               {/* Fallback: show the handle as plain text so passengers can copy it manually */}
-              {(venmoHandles.find(h => h.trim()) || cashAppHandles.find(h => h.trim()) || zelleContacts.find(c => c.trim())) && (
+              {(venmo || cashApp || zelle) && (
                 <div className="request-fallback">
                   <p className="request-fallback-label">If the link doesn't open, share your handle directly:</p>
-                  {venmoHandles.find(h => h.trim()) && (
-                    <span className="request-fallback-handle">Venmo: @{venmoHandles.find(h => h.trim())}</span>
-                  )}
-                  {cashAppHandles.find(h => h.trim()) && (
-                    <span className="request-fallback-handle">Cash App: ${cashAppHandles.find(h => h.trim())}</span>
-                  )}
-                  {zelleContacts.find(c => c.trim()) && (
-                    <span className="request-fallback-handle">Zelle: {zelleContacts.find(c => c.trim())}</span>
-                  )}
+                  {venmo   && <span className="request-fallback-handle">Venmo: @{venmo}</span>}
+                  {cashApp && <span className="request-fallback-handle">Cash App: ${cashApp}</span>}
+                  {zelle   && <span className="request-fallback-handle">Zelle: {zelle}</span>}
                 </div>
               )}
             </div>

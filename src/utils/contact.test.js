@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isEmail, buildMailtoUrl } from './contact'
+import { isEmail, buildMailtoUrl, cleanHandle, venmoUrl, cashAppUrl } from './contact'
 
 describe('isEmail', () => {
   it('recognizes a plain email address', () => {
@@ -36,5 +36,20 @@ describe('buildMailtoUrl', () => {
   it('trims whitespace from the address', () => {
     const url = buildMailtoUrl('  friend@example.com  ', 'Hi', 'Body')
     expect(url.startsWith('mailto:friend@example.com?')).toBe(true)
+  })
+})
+
+describe('payment handles', () => {
+  it('cleans up typed and pasted handles', () => {
+    for (const typed of ['alice-1', '@alice-1', ' alice-1 ', 'https://venmo.com/u/alice-1?x=1', 'venmo.com/alice-1'])
+      expect(cleanHandle(typed)).toBe('alice-1')
+    expect(cleanHandle('$bob')).toBe('bob')
+    expect(cleanHandle('https://cash.app/$bob')).toBe('bob')
+    expect(cleanHandle('  ')).toBe('')
+  })
+
+  it('builds pay links', () => {
+    expect(venmoUrl('alice', '12.50')).toBe('https://venmo.com/u/alice?txn=pay&amount=12.50&note=Split%20Tank')
+    expect(cashAppUrl('bob', '12.50')).toBe('https://cash.app/$bob/12.50')
   })
 })
