@@ -51,6 +51,8 @@ src/
                                utility poles); night variant via the `night` prop
     RoadGallery.jsx          — three serif "journal lines" at the bottom
     SRoadLogo.jsx            — the "S Road" logo mark (header); same art as public/favicon.svg
+    SharedTripCard.jsx        — what a passenger sees first on a shared link: amount owed + pay buttons
+    PassengerPicker.jsx       — "Which passenger are you?" for custom splits
     PaymentButtons.jsx        — Venmo / Cash App / Zelle / Apple Pay deep-link buttons
     Combobox.jsx               — typeahead input used for year/make/model/trim
     StateLookup.jsx            — menu under both maps that reads out one state's price
@@ -102,8 +104,7 @@ layer — `contexts/AuthContext.jsx`, `firebase/`, `components/AuthModal.jsx`,
   contact info — the moment they were added as a friend, with no consent required from the
   other side. Removing the feature removed the exposure entirely rather than patching around it.
 
-If a "save my car and payment info" feature comes back later, do it with `localStorage` first —
-there's no need for a backend account system to solve "remember this on my own device."
+Saving a car and payment info is now done with `localStorage` (`src/utils/remembered.js`).
 
 ---
 
@@ -207,9 +208,9 @@ add/edit → trigger a manual redeploy for changes to take effect.
 
 - **EIA state coverage:** Some states don't have individual weekly data in the EIA API and will
   fall back to 2024 static averages (AAA daily prices cover all 50 states and are tried first).
-- **No persistence across devices:** with sign-in removed, there's no way to save a car or
-  payment handles beyond the current session/shared link. A `localStorage`-based "remember my
-  car and handles on this device" would cover the common case without needing accounts back.
+- **No persistence across devices:** `src/utils/remembered.js` saves the car and payment info in
+  `localStorage` when the driver opts in. It is never read or written on a shared link, so a
+  passenger's own handles can't replace the driver's.
 - **Bundle size:** removing Firebase dropped the largest JS chunk from >500 kB to ~335 kB
   (gzipped ~105 kB) — no more Vite bundle-size warning, but worth watching as features are added.
 - **Test coverage:** Vitest covers the pure helpers in `src/utils/` and `normalizeCounty`; the

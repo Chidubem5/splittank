@@ -41,11 +41,14 @@ import SRoadLogo from './components/SRoadLogo'             // the "S Road" logo 
 import RoadGallery from './components/RoadGallery'         // three illustrated panels
 import PaymentButtons from './components/PaymentButtons'   // Venmo/CashApp/Zelle/Apple Pay buttons
 import NumberInput from './components/NumberInput'
+import PassengerPicker from './components/PassengerPicker'
+import SharedTripCard from './components/SharedTripCard'
 import { buildSmsUrl } from './utils/sms'
 import { isEmail, buildMailtoUrl, cleanHandle, venmoUrl, cashAppUrl } from './utils/contact'
 import { computeSplit, resizeShares } from './utils/computeSplit'
 import { buildShareParams, parseShareParams, MAX_PASSENGERS } from './utils/shareLink'
 import { positive } from './utils/number'
+import { loadRemembered, saveRemembered, forgetRemembered } from './utils/remembered'
 import { getStatesAtPoints } from './utils/stateLookup'
 import { useNightMode } from './hooks/useNightMode'
 import { mostCommonTrimIdx } from './utils/trimPopularity'
@@ -63,6 +66,10 @@ export default function App() {
 
   // Auto night theme (7pm–6am) — see src/hooks/useNightMode.js
   const isNight = useNightMode()
+
+  // The trip in the URL, if this page was opened from a shared link
+  const [link] = useState(() => parseShareParams(window.location.search))
+  const isSharedLink = link.miles !== ''
 
   // ── Trip state ────────────────────────────────────────────────────────────
   const [miles,         setMiles]         = useState('')    // miles driven (one way)
@@ -117,6 +124,13 @@ export default function App() {
   const cashApp = cleanHandle(cashAppInput)
   const zelle   = zelleInput.trim()
   const apple   = appleInput.trim()
+
+  // ── Remember on this device ───────────────────────────────────────────────
+  // Never used on a shared link: those handles belong to the trip's driver, so
+  // mixing in the viewer's own would send the payment to the wrong person.
+  const [remembering,  setRemembering]  = useState(() => !isSharedLink && loadRemembered() !== null)
+  const [saveFailed,   setSaveFailed]   = useState(false)
+  const pendingCarRef = useRef(null)   // saved car still being stepped through the dropdowns
 
   // ── Passenger phone numbers for payment requests ──────────────────────────
   const [passengerContacts, setPassengerContacts] = useState([''])  // phone or email, per row
@@ -177,7 +191,7 @@ export default function App() {
   // Which passenger row the "Send your share" button below represents, in
   // custom-split mode — there's no per-user login, so the viewer has to say
   // which passenger they are before we can show them the right amount.
-  const [viewerShareIdx, setViewerShareIdx] = useState(0)
+  const [viewerShareIdx, setViewerShareIdx] = useState(null)  // null = not picked yet
 
   // ── UI feedback state ─────────────────────────────────────────────────────
   const [copyStatus, setCopyStatus] = useState(null)  // null | 'copied' | 'failed'
@@ -193,7 +207,6 @@ export default function App() {
   // Restore calculator state from URL query params on mount.
   // Enables shareable links — e.g. splittank.com?m=150&st=Illinois&p=3
   useEffect(() => {
-    const link = parseShareParams(window.location.search)
     setMiles(link.miles)
     setState(link.state)
     setPassengers(link.passengers)
@@ -211,7 +224,21 @@ export default function App() {
     if (link.customShares.length) { setCustomShares(link.customShares); setSharesEdited(true) }
     if (link.venmo)   setVenmoInput(link.venmo)
     if (link.cashApp) setCashAppInput(link.cashApp)
-  }, [])
+
+    const saved = isSharedLink ? null : loadRemembered()
+    if (!saved) return
+    setVenmoInput(saved.venmo ?? '')
+    setCashAppInput(saved.cashApp ?? '')
+    setZelleInput(saved.zelle ?? '')
+    setAppleInput(saved.apple ?? '')
+    if (saved.car?.manualMpg) {
+      setShowManual(true)
+      setManualMpg(saved.car.manualMpg)
+    } else if (saved.car?.year) {
+      pendingCarRef.current = saved.car
+      setYear(saved.car.year)
+    }
+  }, [link, isSharedLink])
 
   // Keep one custom share per passenger.
   useEffect(() => {
@@ -860,12 +887,16 @@ out geom;`,
   // Year → fetch makes; clear everything downstream.
   useEffect(() => {
     if (!year) return
+    if (pendingCarRef.current?.year !== year) pendingCarRef.current = null   // picked another car
     setMake(''); setMakes([]); setModel(''); setModels([])
     setOptions([]); setOptionId(''); setOptionText(''); setMpgData(null); setCarError('')
     if (!years.includes(year)) return
     setLoadingMakes(true)
     getMakes(year)
-      .then(setMakes)
+      .then(list => {
+        setMakes(list)
+        if (list.includes(pendingCarRef.current?.make)) setMake(pendingCarRef.current.make)
+      })
       .catch(() => setCarError('Could not load makes.'))
       .finally(() => setLoadingMakes(false))
   }, [year, years])
@@ -876,7 +907,10 @@ out geom;`,
     setModel(''); setModels([]); setOptions([]); setOptionId(''); setOptionText(''); setMpgData(null); setCarError('')
     setLoadingModels(true)
     getModels(year, make)
-      .then(setModels)
+      .then(list => {
+        setModels(list)
+        if (list.includes(pendingCarRef.current?.model)) setModel(pendingCarRef.current.model)
+      })
       .catch(() => setCarError('Could not load models.'))
       .finally(() => setLoadingModels(false))
   }, [make, makes])
@@ -890,8 +924,10 @@ out geom;`,
       .then(opts => {
         setOptions(opts)
         if (opts.length === 0) return setLoadingMpg(false)
-        // Start on the likeliest trim so the MPG fills in; it can be changed
-        const best = mostCommonTrimIdx(opts)
+        // Start on the saved trim, or the likeliest one so the MPG fills in
+        const saved = opts.findIndex(o => o.value === pendingCarRef.current?.optionId)
+        const best = saved === -1 ? mostCommonTrimIdx(opts) : saved
+        pendingCarRef.current = null
         setOptionId(opts[best].value)
         setOptionText(trimLabel(opts, best))
       })
@@ -926,6 +962,18 @@ out geom;`,
       .catch(() => setCarError('Could not load vehicle data. Enter values manually.'))
       .finally(() => setLoadingMpg(false))
   }, [optionId])
+
+  function rememberedInfo() {
+    const car = showManual && manualMpg ? { manualMpg }
+      : optionId ? { year, make, model, optionId }
+      : null
+    return { venmo, cashApp, zelle, apple, car: pendingCarRef.current ?? car }
+  }
+
+  // Keep the saved copy current while remembering is on.
+  useEffect(() => {
+    if (remembering) saveRemembered(rememberedInfo())
+  }, [remembering, venmo, cashApp, zelle, apple, year, make, model, optionId, showManual, manualMpg]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch the live gas price whenever state, metro area, or EV-mode changes.
   // A typed or route price takes precedence over it. Skipped in EV mode
@@ -1035,6 +1083,15 @@ out geom;`,
   const sharesOver = liveResult?.totalSharePct > 100.005
   const canSend    = liveResult !== null && !sharesOver
 
+  // What the person viewing the page owes; null until they say which passenger
+  // they are in a custom split.
+  const viewerAmount = !canSend ? null
+    : liveResult.customAmounts?.length > 1 ? (liveResult.customAmounts[viewerShareIdx] ?? null)
+    : liveResult.customAmounts?.[0] ?? liveResult.perPerson
+  // Older links lack an MPG. Those keep the plain page, so the card can't pop in
+  // at the top while someone is typing one.
+  const showSharedCard = isSharedLink && link.efficiency !== '' && canSend && liveResult.passengers > 0
+
   // On phones the amount is far below the inputs, so a slim bar shows it
   // whenever the real one is off screen.
   const [amountEl,       setAmountEl]       = useState(null)
@@ -1094,10 +1151,21 @@ out geom;`,
         </div>
       </section>
 
+      {showSharedCard && (
+        <SharedTripCard
+          result={liveResult}
+          amount={viewerAmount}
+          passenger={viewerShareIdx}
+          onPassengerChange={setViewerShareIdx}
+          venmo={venmo}
+          cashApp={cashApp}
+        />
+      )}
+
       {/* Decorative road scene banner — switches to a night drive 7pm–6am */}
       <RoadHero night={isNight} />
 
-      <main className="app-main">
+      <main className="app-main" id="trip">
        {/* Steps 1–3 (inputs). Step markers and the connecting route line are
            drawn in CSS (counters on .card), so the sections stay plain. */}
        <div className="step-col">
@@ -1861,6 +1929,8 @@ out geom;`,
           <h2 className="section-title">Driver payment info</h2>
           <p className="payment-info-hint">
             Optional — fill in the driver's handles so passengers get a direct pay link.
+            Shared links include Venmo and Cash App only. Zelle and Apple Pay contacts stay
+            out of them, because they’re usually a phone number or email.
           </p>
 
           <div className="payment-handles">
@@ -1924,36 +1994,47 @@ out geom;`,
             </div>
           </div>
 
+          {!isSharedLink && (
+            <div className="remember-row">
+              {remembering ? (
+                <>
+                  <span>Your car and payment info are saved on this device only.</span>
+                  <button type="button" className="toggle-link" onClick={() => { forgetRemembered(); setRemembering(false) }}>
+                    Forget
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="toggle-link"
+                  onClick={() => {
+                    const saved = saveRemembered(rememberedInfo())
+                    setRemembering(saved)
+                    setSaveFailed(!saved)
+                  }}
+                >
+                  Remember my car and payment info on this device
+                </button>
+              )}
+              {saveFailed && <span role="alert">Your browser blocked saving. Check its privacy settings.</span>}
+            </div>
+          )}
+
           {/* Send your share — appears once the calculator has a result.
               In custom-split mode, passengers owe different amounts, so the
               viewer picks which passenger row is theirs before we show a total. */}
           {canSend ? (
             <>
-              {liveResult.splitMode === 'custom' && liveResult.customAmounts?.length > 1 && (
-                <div className="field viewer-share-picker">
-                  <label htmlFor="viewer">Which passenger are you?</label>
-                  <select
-                    id="viewer"
-                    value={Math.min(viewerShareIdx, liveResult.customAmounts.length - 1)}
-                    onChange={e => setViewerShareIdx(Number(e.target.value))}
-                  >
-                    {liveResult.customAmounts.map((amt, i) => (
-                      <option key={i} value={i}>Passenger {i + 1} — ${amt.toFixed(2)}</option>
-                    ))}
-                  </select>
-                </div>
+              {liveResult.customAmounts?.length > 1 && (
+                <PassengerPicker amounts={liveResult.customAmounts} value={viewerShareIdx} onChange={setViewerShareIdx} />
               )}
-              <PaymentButtons
-                amount={(
-                  liveResult.splitMode === 'custom'
-                    ? (liveResult.customAmounts?.[Math.min(viewerShareIdx, liveResult.customAmounts.length - 1)] ?? liveResult.perPerson)
-                    : liveResult.perPerson
-                ).toFixed(2)}
+              {viewerAmount !== null && <PaymentButtons
+                amount={viewerAmount.toFixed(2)}
                 venmoHandle={venmo}
                 cashAppHandle={cashApp}
                 zelleContact={zelle}
                 appleContact={apple}
-              />
+              />}
             </>
           ) : (
             <p className="payment-pending-hint">
@@ -2093,7 +2174,7 @@ out geom;`,
 
       <RoadGallery />
 
-      {liveResult && !amountOnScreen && (
+      {liveResult && !amountOnScreen && !showSharedCard && (
         <button type="button" className="owe-bar" onClick={() => amountEl?.scrollIntoView({ block: 'center' })}>
           <span>{liveResult.customAmounts ? 'Trip total' : liveResult.passengers === 0 ? 'Your trip cost' : 'Each passenger owes'}</span>
           <span className="owe-bar-amount">${(liveResult.customAmounts ? liveResult.totalCost : liveResult.perPerson).toFixed(2)}</span>
