@@ -93,7 +93,7 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
 
   return (
     <div className="payment-section">
-      <p className="payment-heading">Send your share</p>
+      <h3 className="payment-heading">Send your share</h3>
 
       {hasAny ? (
         <div className="payment-direct-list">
@@ -101,7 +101,7 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
           {venmoHandle && (
             <button
               className="payment-direct-btn"
-              style={{ '--btn-accent': '#3D95CE' }}
+              style={{ '--btn-accent': '#3D95CE', '--btn-text': '#1A1A2E' }}
               onClick={openVenmo}
               aria-label={`Pay $${amount} via Venmo to @${venmoHandle}`}
             >
@@ -114,7 +114,7 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
           {cashAppHandle && (
             <button
               className="payment-direct-btn"
-              style={{ '--btn-accent': '#00C244' }}
+              style={{ '--btn-accent': '#00C244', '--btn-text': '#1A1A2E' }}
               onClick={openCashApp}
               aria-label={`Pay $${amount} via Cash App to $${cashAppHandle}`}
             >
@@ -127,9 +127,9 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
           {smsPhone && (
             <button
               className="payment-direct-btn"
-              style={{ '--btn-accent': '#34C759' }}
+              style={{ '--btn-accent': '#34C759', '--btn-text': '#1A1A2E' }}
               onClick={() => openSMS(smsPhone)}
-              aria-label="Pay via iMessage or SMS"
+              aria-label={`Pay $${amount} via iMessage or SMS`}
             >
               <span className="pdb-icon"><MessageIcon /></span>
               <span className="pdb-text">Pay via iMessage / SMS</span>

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useId } from 'react'
 import { expandAcronym } from '../data/acronyms'
 
 const TOKEN = import.meta.env.VITE_MAPBOX_TOKEN
@@ -7,13 +7,23 @@ function makeSessionToken() {
   return crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2)
 }
 
-export default function PlaceAutocomplete({ value, onChange, onSelect, placeholder }) {
+export default function PlaceAutocomplete({ id, value, onChange, onSelect, placeholder }) {
   const [suggestions, setSuggestions] = useState([])
   const [open,        setOpen]        = useState(false)
   const [activeIdx,   setActiveIdx]   = useState(-1)
   const debounceRef  = useRef(null)
   const containerRef = useRef(null)
   const sessionRef   = useRef(makeSessionToken())
+  const requestRef   = useRef(0)   // bumped so late search results are ignored
+  const listId       = useId()
+
+  // Close the list and drop any search still on its way
+  function dismiss() {
+    clearTimeout(debounceRef.current)
+    requestRef.current++
+    setOpen(false)
+    setActiveIdx(-1)
+  }
 
   useEffect(() => {
     function onOutside(e) {
@@ -51,7 +61,7 @@ export default function PlaceAutocomplete({ value, onChange, onSelect, placehold
     const q = e.target.value
     onChange(q)
     onSelect(null)
-    setActiveIdx(-1)
+    dismiss()
 
     if (!TOKEN) {
       console.warn('[PlaceAutocomplete] VITE_MAPBOX_TOKEN is not set — autocomplete disabled')
@@ -59,7 +69,7 @@ export default function PlaceAutocomplete({ value, onChange, onSelect, placehold
     }
     if (q.length < 2) { setSuggestions([]); setOpen(false); return }
 
-    clearTimeout(debounceRef.current)
+    const request = requestRef.current
     debounceRef.current = setTimeout(async () => {
       const expanded = expandAcronym(q) ?? q
 
@@ -78,6 +88,7 @@ export default function PlaceAutocomplete({ value, onChange, onSelect, placehold
         results = await fetchOnce(expanded)
       }
 
+      if (request !== requestRef.current) return
       if (results.length === 0) {
         console.warn('[PlaceAutocomplete] no suggestions for', q, '→', expanded)
       }
@@ -87,9 +98,9 @@ export default function PlaceAutocomplete({ value, onChange, onSelect, placehold
   }
 
   async function pick(suggestion) {
+    dismiss()
     setSuggestions([])
-    setOpen(false)
-    setActiveIdx(-1)
+    const request = requestRef.current
     try {
       const res = await fetch(
         `https://api.mapbox.com/search/searchbox/v1/retrieve/${suggestion.mapbox_id}` +
@@ -97,6 +108,7 @@ export default function PlaceAutocomplete({ value, onChange, onSelect, placehold
         `&session_token=${sessionRef.current}`
       )
       const data = await res.json()
+      if (request !== requestRef.current) return   // typed something else meanwhile
       const feature = data.features?.[0]
       if (feature) {
         const [lon, lat] = feature.geometry.coordinates
@@ -106,47 +118,58 @@ export default function PlaceAutocomplete({ value, onChange, onSelect, placehold
         sessionRef.current = makeSessionToken()
       }
     } catch {
+      if (request !== requestRef.current) return
       onChange(suggestion.full_address ?? suggestion.name)
       onSelect(null)
     }
   }
 
   function handleKeyDown(e) {
+    if (e.key === 'Escape') return dismiss()
     if (!open || suggestions.length === 0) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setActiveIdx(i => Math.min(i + 1, suggestions.length - 1)) }
     if (e.key === 'ArrowUp')   { e.preventDefault(); setActiveIdx(i => Math.max(i - 1, 0)) }
     if (e.key === 'Enter' && activeIdx >= 0) { e.preventDefault(); pick(suggestions[activeIdx]) }
-    if (e.key === 'Escape') setOpen(false)
   }
 
   function handleFocus() {
     setTimeout(() => {
-      containerRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      containerRef.current?.scrollIntoView({ block: 'nearest', behavior: 'auto' })
     }, 350)
   }
 
   return (
     <div className="place-autocomplete" ref={containerRef}>
       <input
+        id={id}
         type="text"
+        role="combobox"
+        aria-expanded={open && suggestions.length > 0}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={open && activeIdx >= 0 ? `${listId}-${activeIdx}` : undefined}
         inputMode="search"
+        enterKeyHint="go"
         value={value}
         onChange={handleChange}
         onKeyDown={handleKeyDown}
         onFocus={handleFocus}
+        onBlur={dismiss}
         placeholder={placeholder}
         autoComplete="off"
         spellCheck="false"
       />
       {open && suggestions.length > 0 && (
-        <ul className="place-suggestions" role="listbox">
+        <ul className="place-suggestions" role="listbox" id={listId}>
           {suggestions.map((s, i) => (
             <li
               key={s.mapbox_id}
+              id={`${listId}-${i}`}
               role="option"
               aria-selected={i === activeIdx}
               className={`place-suggestion-item${i === activeIdx ? ' active' : ''}`}
-              onPointerDown={e => { e.preventDefault(); pick(s) }}
+              onMouseDown={e => e.preventDefault()}   // keep focus in the box
+              onClick={() => pick(s)}
               onMouseEnter={() => setActiveIdx(i)}
             >
               <span className="place-suggestion-name">{s.name}</span>

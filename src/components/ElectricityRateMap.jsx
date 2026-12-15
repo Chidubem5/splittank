@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { ComposableMap, Geographies, Geography, ZoomableGroup, Marker } from 'react-simple-maps'
 import { STATE_ELECTRICITY_RATES } from '../data/electricityRates'
+import StateLookup from './StateLookup'
 import { useNightMode } from '../hooks/useNightMode'
 
 const GEO_URL = 'https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json'
@@ -180,6 +181,7 @@ export default function ElectricityRateMap({ selectedState, electricityRate }) {
 
       <div className="gas-map-wrap">
         <ComposableMap
+          aria-hidden="true"
           projection="geoAlbersUsa"
           projectionConfig={{ scale: 900 }}
           style={{ width: '100%', height: 'auto' }}
@@ -202,6 +204,7 @@ export default function ElectricityRateMap({ selectedState, electricityRate }) {
                     <Geography
                       key={geo.rsmKey}
                       geography={geo}
+                      tabIndex={-1}
                       fill={rateColor(rate)}
                       stroke={isSelected ? borderSelected : borderNormal}
                       strokeWidth={isSelected ? 3 / zoom : 0.9 / zoom}
@@ -287,6 +290,12 @@ export default function ElectricityRateMap({ selectedState, electricityRate }) {
           )}
         </div>
       )}
+
+      <StateLookup
+        prices={rates}
+        initialState={selectedState}
+        format={r => `${toCents(r)}/kWh`}
+      />
 
       <div className="gas-map-legend">
         <span className="gas-map-legend-end">Cheaper</span>

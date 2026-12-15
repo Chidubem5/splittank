@@ -53,6 +53,8 @@ src/
     SRoadLogo.jsx            — the "S Road" logo mark (header); same art as public/favicon.svg
     PaymentButtons.jsx        — Venmo / Cash App / Zelle / Apple Pay deep-link buttons
     Combobox.jsx               — typeahead input used for year/make/model/trim
+    StateLookup.jsx            — menu under both maps that reads out one state's price
+    NumberInput.jsx            — number box that ignores scrolling, decimal keypad on phones
     PlaceAutocomplete.jsx      — Mapbox-backed address autocomplete for the route fields
     GasPriceMap.jsx / ElectricityRateMap.jsx — lazy-loaded 50-state heat maps
 
