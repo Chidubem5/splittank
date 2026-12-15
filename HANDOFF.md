@@ -60,6 +60,8 @@ src/
 
   utils/
     computeSplit.js          — pure function: total cost + split mode → per-passenger amounts
+    shareLink.js               — trip ↔ shared link query params, with validation
+    number.js                  — parses numbers that only make sense above zero
     sms.js                    — cross-platform sms: deep-link builder (iOS uses &body=, not ?body=)
     stateLookup.js             — point-in-state lookup for route detection (topojson + d3-geo)
     trimPopularity.js          — scores trim strings so the picker defaults to the volume trim
@@ -167,13 +169,15 @@ amount outside custom mode), not a single shared number.
 
 ## Shared links
 
-`buildShareURL()` in `App.jsx` encodes the full trip into query params: `m` (miles), `st`
-(state), `co` (county), `p` (passengers), `sm` (split mode), `cs` (custom share percentages),
-`rt` (round trip), `tl` (tolls), `ev`/`mpg`/`er` (EV fields), `gp` (manual gas price), `v`/`ca`
-(driver's Venmo/Cash App handles), and `pp` (the headline per-person or solo amount, used by
-`middleware.js` to build an accurate link-preview description). Payment handles are included
-deliberately — a shared link is meant to let a passenger pay immediately, and without them the
-link is just a number with no way to act on it.
+`src/utils/shareLink.js` builds and reads the query params: `m` (miles), `st` (state), `p`
+(passengers), `sm` (split mode), `cs` (custom share percentages), `rt` (round trip), `tl` (tolls),
+`mpg` (the efficiency actually used, MPG or mi/kWh), `gp` (gas price), `ev`/`er` (electric mode and
+rate), `v`/`ca` (driver's Venmo/Cash App handles), and `pp` (the headline amount, used by
+`middleware.js` for the link preview). The price and MPG are always included so the passenger sees
+the sender's amount to the cent. Invalid values are dropped, and older links still open.
+
+Payment handles are included deliberately — a shared link is meant to let a passenger pay
+immediately.
 
 Multi-state route detection (`detectRouteStates()`) resolves each sampled route point to a US
 state via `src/utils/stateLookup.js`, a client-side point-in-polygon lookup against the same US

@@ -10,7 +10,7 @@ export function computeSplit({ totalCost, passengers, splitMode, customShares })
   }
 
   if (splitMode === 'custom' && customShares?.length > 0) {
-    const shares        = customShares.slice(0, passengers).map(s => parseFloat(s) || 0)
+    const shares        = customShares.slice(0, passengers).map(s => Math.max(0, parseFloat(s) || 0))
     const totalSharePct = shares.reduce((a, b) => a + b, 0)
     const customAmounts = shares.map(s => totalCost * (s / 100))
     const driverPct     = Math.max(0, 100 - totalSharePct)
@@ -25,4 +25,22 @@ export function computeSplit({ totalCost, passengers, splitMode, customShares })
     ? totalCost / (passengers + 1)  // driver + passengers all pay equally
     : totalCost / passengers        // passengers cover the driver entirely
   return { perPerson }
+}
+
+// Splits `pct` into `count` shares that add up to it exactly (33.33, 33.33, 33.34).
+function equalShares(pct, count) {
+  const base = Math.floor((pct * 100) / count) / 100
+  return Array.from({ length: count }, (_, i) =>
+    i === count - 1 ? Number((pct - base * (count - 1)).toFixed(2)) : base)
+}
+
+// Fits the custom shares to a new passenger count. Until someone edits a share
+// everyone gets an equal one; after that, typed shares stay put and new
+// passengers divide whatever is left.
+export function resizeShares(shares, count, edited) {
+  if (shares.length === count) return shares
+  if (!edited) return equalShares(100, count)
+  if (shares.length > count) return shares.slice(0, count)
+  const used = shares.reduce((sum, s) => sum + (parseFloat(s) || 0), 0)
+  return [...shares, ...equalShares(Math.max(0, 100 - used), count - shares.length)]
 }

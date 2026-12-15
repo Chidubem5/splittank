@@ -82,8 +82,12 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
   // Zelle has no web deep link, so we copy the contact info to clipboard
   // so the passenger can paste it into their bank's Zelle flow.
   async function copyZelle() {
-    try { await navigator.clipboard.writeText(zelleContact) } catch { /* ignore */ }
-    fire(`Copied "${zelleContact}" — paste it into your bank's Zelle`, 'zelle')
+    try {
+      await navigator.clipboard.writeText(zelleContact)
+      fire(`Copied "${zelleContact}" — paste it into your bank's Zelle`, 'zelle')
+    } catch {
+      fire(`Your browser blocked copying. Zelle contact: ${zelleContact}`, 'zelle')
+    }
   }
 
   // SMS is only for Apple Pay (driver's phone number for iMessage).
