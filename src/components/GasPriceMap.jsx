@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ComposableMap, Geographies, Geography, ZoomableGroup, Marker } from 'react-simple-maps'
 import { STATE_GAS_PRICES } from '../data/gasPrices'
+import StateLookup from './StateLookup'
 import { useNightMode } from '../hooks/useNightMode'
 
 const GEO_URL = 'https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json'
@@ -112,7 +113,8 @@ export default function GasPriceMap({ selectedState, selectedPrice, mapPrices })
   // Shared with the rest of the site via useNightMode (src/hooks).
   const isDark = useNightMode()
 
-  const range = priceRange(Object.values({ ...STATE_GAS_PRICES, ...mapPrices }))
+  const prices = { ...STATE_GAS_PRICES, ...mapPrices }
+  const range  = priceRange(Object.values(prices))
 
   const livePrice    = selectedPrice ? parseFloat(selectedPrice) : NaN
   const displayPrice = !isNaN(livePrice) ? livePrice : (mapPrices?.[selectedState] ?? STATE_GAS_PRICES[selectedState])
@@ -149,6 +151,7 @@ export default function GasPriceMap({ selectedState, selectedPrice, mapPrices })
 
       <div className="gas-map-wrap">
         <ComposableMap
+          aria-hidden="true"
           projection="geoAlbersUsa"
           projectionConfig={{ scale: 900 }}
           style={{ width: '100%', height: 'auto' }}
@@ -171,6 +174,7 @@ export default function GasPriceMap({ selectedState, selectedPrice, mapPrices })
                     <Geography
                       key={geo.rsmKey}
                       geography={geo}
+                      tabIndex={-1}
                       fill={priceColor(price, range)}
                       stroke={isSelected ? borderSelected : borderNormal}
                       strokeWidth={isSelected ? 3 / zoom : 0.9 / zoom}
@@ -256,6 +260,12 @@ export default function GasPriceMap({ selectedState, selectedPrice, mapPrices })
           )}
         </div>
       )}
+
+      <StateLookup
+        prices={prices}
+        initialState={selectedState}
+        format={p => `$${p.toFixed(2)}/gal`}
+      />
 
       <div className="gas-map-legend">
         <span className="gas-map-legend-end">Low ${range.min.toFixed(2)}</span>
