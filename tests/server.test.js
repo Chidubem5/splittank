@@ -1,0 +1,45 @@
+import { describe, it, expect } from 'vitest'
+import context from '../api/context'
+import middleware from '../middleware'
+
+describe('api/context', () => {
+  const ask = headers => {
+    const out = { headers: {} }
+    const res = { setHeader: (k, v) => { out.headers[k] = v }, status: code => { out.code = code; return res }, json: body => { out.body = body } }
+    context({ headers }, res)
+    return out
+  }
+
+  it('returns the country and is never cached', () => {
+    expect(ask({ 'x-vercel-ip-country': 'NG' })).toEqual({ code: 200, body: { country: 'NG' }, headers: { 'Cache-Control': 'private, no-store' } })
+  })
+
+  it('returns null when the country is unknown', () => {
+    expect(ask({}).body).toEqual({ country: null })
+    expect(ask({ 'x-vercel-ip-country': '<b>' }).body).toEqual({ country: null })
+  })
+})
+
+describe('link previews', () => {
+  const title = async query => {
+    const res = middleware(new Request(`https://splittank.com/${query}`, { headers: { 'user-agent': 'WhatsApp/2.0' } }))
+    const html = await res.text()
+    return [html.match(/<title>(.*)<\/title>/)[1], html.match(/name="description" content="(.*?)">/)[1]].map(s => s.replace(/\u00a0/g, ' '))
+  }
+
+  it('keeps old links in dollars and miles', async () => {
+    const [t, d] = await title('?m=448.8&p=2&pp=33.62')
+    expect(t).toBe('$33.62/person — Split Tank')
+    expect(d).toContain('Each person owes $33.62 on a 448.8-mile trip.')
+  })
+
+  it('uses the currency and units of the trip', async () => {
+    const [t, d] = await title('?cc=NG&cur=NGN&un=metric&m=150&pp=7300.00')
+    expect(t).toBe('₦7,300.00/person — Split Tank')
+    expect(d).toContain('on a 150.0 km trip')
+  })
+
+  it('ignores a made-up currency or units', async () => {
+    expect((await title('?cur=%3Cb%3E&un=parsecs&m=150&pp=5'))[0]).toBe('$5.00/person — Split Tank')
+  })
+})

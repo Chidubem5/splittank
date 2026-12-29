@@ -2,20 +2,30 @@
 //
 // The link always carries the gas price and MPG that were actually used, so a
 // passenger sees the same amount as the sender no matter what prices do later.
-// middleware.js also reads m, p and pp to build the link preview.
+// middleware.js also reads m, p, pp, cur and un to build the link preview.
+//
+// Every number is in the units (un) and currency (cur) of the link. Without
+// those it's a US trip in dollars and miles, as all links used to be.
 
 import { STATE_GAS_PRICES } from '../data/gasPrices'
+import { isCountry, isCurrency, isUnits } from '../data/countries'
+import { plainAmount } from './money'
 import { positive } from './number'
 
 export const MAX_PASSENGERS = 20
 
 export function buildShareParams(trip) {
   const p = new URLSearchParams()
+  if (trip.country !== 'US') p.set('cc', trip.country)
+  if (trip.currency !== 'USD') p.set('cur', trip.currency)
+  if (trip.units !== 'us') p.set('un', trip.units)
   if (trip.miles) p.set('m', trip.miles)
   if (trip.state) p.set('st', trip.state)
   if (trip.isEV) p.set('ev', '1')
-  // 4 decimals keeps a blended city/highway MPG exact to the cent
-  if (trip.efficiency) p.set('mpg', String(Number(trip.efficiency.toFixed(4))))
+  // 4 decimals keeps a blended city/highway MPG exact to the cent. Naira or won
+  // totals run to far bigger numbers, so they need more.
+  const decimals = trip.currency === 'USD' && trip.units === 'us' ? 4 : 8
+  if (trip.efficiency) p.set('mpg', String(Number(trip.efficiency.toFixed(decimals))))
   if (trip.isEV) p.set('er', trip.electricityRate)
   else if (trip.gasPrice) p.set('gp', trip.gasPrice)
   if (trip.passengers !== 1) p.set('p', String(trip.passengers))
@@ -28,7 +38,7 @@ export function buildShareParams(trip) {
   // Without a handle the link is a number the passenger can't act on
   if (trip.venmo) p.set('v', trip.venmo)
   if (trip.cashApp) p.set('ca', trip.cashApp)
-  if (trip.perPerson != null) p.set('pp', trip.perPerson.toFixed(2))
+  if (trip.perPerson != null) p.set('pp', plainAmount(trip.perPerson, trip.currency))
   return p.toString()
 }
 
@@ -46,6 +56,9 @@ export function parseShareParams(search) {
     ? p.get('cs').split(',').slice(0, passengers).map(s => String(Math.min(100, positive(s) ?? 0)))
     : []
   return {
+    country:  isCountry(p.get('cc'))   ? p.get('cc')  : 'US',
+    currency: isCurrency(p.get('cur')) ? p.get('cur') : 'USD',
+    units:    isUnits(p.get('un'))     ? p.get('un')  : 'us',
     miles: number('m'),
     state: Object.hasOwn(STATE_GAS_PRICES, state ?? '') ? state : '',
     isEV: p.get('ev') === '1',

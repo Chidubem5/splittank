@@ -1,5 +1,5 @@
 // remembered.js — the driver's car and payment info, kept in this browser only.
-// { venmo, cashApp, zelle, apple, car: { year, make, model, optionId } | { manualMpg } | null }
+// { venmo, cashApp, zelle, apple, car: { year, make, model, optionId } | { manualMpg, units } | null }
 
 const KEY = 'splittank_remembered_v1'
 

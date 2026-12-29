@@ -44,6 +44,7 @@ src/
     gasPrices.js            — static 2024 fallback gas prices by state
     electricityRates.js     — static 2024 residential electricity rates by state
     tollRates.js             — per-state toll event base rates (2024 calibration)
+    countries.js             — each country's currency and default units, and whether it says "gas" or "fuel"
     acronyms.js               — place-name expansion for address autocomplete (e.g. "UCF")
 
   components/
@@ -56,6 +57,7 @@ src/
     PaymentButtons.jsx        — Venmo / Cash App / Zelle / Apple Pay deep-link buttons
     Combobox.jsx               — typeahead input used for year/make/model/trim
     StateLookup.jsx            — menu under both maps that reads out one state's price
+    UnitsMenu.jsx              — header menu for changing the currency and units
     NumberInput.jsx            — number box that ignores scrolling, decimal keypad on phones
     PlaceAutocomplete.jsx      — Mapbox-backed address autocomplete for the route fields
     GasPriceMap.jsx / ElectricityRateMap.jsx — lazy-loaded 50-state heat maps
@@ -63,13 +65,21 @@ src/
   utils/
     computeSplit.js          — pure function: total cost + split mode → per-passenger amounts
     shareLink.js               — trip ↔ shared link query params, with validation
+    units.js                   — miles/km, gallons/litres, mpg/L per 100 km; typed numbers keep the units they were typed in
+    money.js                   — formats every amount; handles currencies without cents
+    region.js                  — starting country (IP, then browser language) and the person's saved picks
     number.js                  — parses numbers that only make sense above zero
     sms.js                    — cross-platform sms: deep-link builder (iOS uses &body=, not ?body=)
     stateLookup.js             — point-in-state lookup for route detection (topojson + d3-geo)
     trimPopularity.js          — scores trim strings so the picker defaults to the volume trim
     *.test.js                  — Vitest unit tests for the files above
 
+tests/server.test.js          — tests for api/context.js and middleware.js (kept out of api/, where
+                                 Vercel would deploy it as a function)
+.github/workflows/test.yml    — runs the tests and a build on every pull request
+
 api/                          — Vercel serverless functions (Node runtime)
+  context.js                   — the visitor's country, from the header Vercel adds; stores nothing
   gas-prices.js                — AAA daily price scrape, proxied server-side (CORS)
   electricity.js                — EIA monthly residential electricity rates, proxied
   geocode.js                     — Census Bureau geocoder proxy (CORS)
@@ -148,6 +158,24 @@ different custom percentages now each get their own amount, both in the results 
 
 ---
 
+## Countries, currencies and units
+
+`country` in `App.jsx` is where the fuel is bought. It sets the currency and units, and people can
+change either in the header menu (saved in `localStorage` by `src/utils/region.js`; the currency is
+saved per country). The calculator itself always works in miles, US gallons and mpg, because the car
+data and state prices come that way.
+
+- **Typed numbers** are stored as `{ text, units, currency }`, exactly as typed, and converted for
+  display. Switching units and back never changes them.
+- **There are no exchange rates yet.** A price typed in one currency counts as blank in another, so
+  ₦18,500 can never turn into $18,500.
+- **Live state prices and toll estimates** only apply when the country is the US and the currency is
+  dollars (`usPrices`). Everyone else types the pump price and any tolls.
+- **Venmo, Cash App and Zelle** read any number as US dollars, so their buttons, links and handles are
+  left out of trips in other currencies.
+
+---
+
 ## Payment buttons and requests
 
 `src/components/PaymentButtons.jsx` shows Venmo, Cash App, an iMessage/SMS button (via
@@ -173,7 +201,8 @@ amount outside custom mode), not a single shared number.
 `src/utils/shareLink.js` builds and reads the query params: `m` (miles), `st` (state), `p`
 (passengers), `sm` (split mode), `cs` (custom share percentages), `rt` (round trip), `tl` (tolls),
 `mpg` (the efficiency actually used, MPG or mi/kWh), `gp` (gas price), `ev`/`er` (electric mode and
-rate), `v`/`ca` (driver's Venmo/Cash App handles), and `pp` (the headline amount, used by
+rate), `cc`/`cur`/`un` (country, currency and units, left out for a US trip in dollars and miles),
+`v`/`ca` (driver's Venmo/Cash App handles), and `pp` (the headline amount, used by
 `middleware.js` for the link preview). The price and MPG are always included so the passenger sees
 the sender's amount to the cent. Invalid values are dropped, and older links still open.
 

@@ -10,6 +10,10 @@
 // is checked first and wins even though "googlebot"/"bingbot" also contain
 // the substring "bot" and would otherwise match BOT_PATTERN below.
 
+import { isCurrency, isUnits } from './src/data/countries.js'
+import { formatMoney } from './src/utils/money.js'
+import { tripLength } from './src/utils/units.js'
+
 export const config = {
   matcher: '/'
 }
@@ -30,25 +34,29 @@ const DEFAULT_DESCRIPTION =
 // generic copy for a bare link (e.g. someone just shares splittank.com).
 //
 // pp/passengers/miles are parsed as numbers and re-serialized below (never
-// echoed as raw strings) — query params are attacker-controlled, and this
-// HTML also gets escaped defensively in renderPreviewHTML() before output.
+// echoed as raw strings), and the currency and units must be known ones — query
+// params are attacker-controlled, and this HTML also gets escaped defensively
+// in renderPreviewHTML() before output.
 function buildPreviewCopy(searchParams) {
   const pp = parseFloat(searchParams.get('pp'))
   if (isNaN(pp) || pp <= 0) return { title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION }
 
   const passengers = parseInt(searchParams.get('p') ?? '1', 10)
   const rawMiles = parseFloat(searchParams.get('m'))
-  const tripInfo = rawMiles > 0 ? ` on a ${rawMiles.toFixed(1)}-mile trip` : ''
+  const units    = isUnits(searchParams.get('un')) ? searchParams.get('un') : 'us'
+  const currency = isCurrency(searchParams.get('cur')) ? searchParams.get('cur') : 'USD'
+  const amount   = formatMoney(pp, currency)
+  const tripInfo = rawMiles > 0 ? ` on a ${tripLength(rawMiles.toFixed(1), units)} trip` : ''
 
   if (passengers === 0) {
     return {
-      title: `$${pp.toFixed(2)} trip cost — Split Tank`,
-      description: `Solo trip${tripInfo}: $${pp.toFixed(2)} total. Calculated instantly with live gas prices and real MPG on Split Tank.`,
+      title: `${amount} trip cost — Split Tank`,
+      description: `Solo trip${tripInfo}: ${amount} total. Calculated instantly with live gas prices and real MPG on Split Tank.`,
     }
   }
   return {
-    title: `$${pp.toFixed(2)}/person — Split Tank`,
-    description: `Each person owes $${pp.toFixed(2)}${tripInfo}. Split gas costs instantly with live pump prices and real MPG on Split Tank.`,
+    title: `${amount}/person — Split Tank`,
+    description: `Each person owes ${amount}${tripInfo}. Split gas costs instantly with live pump prices and real MPG on Split Tank.`,
   }
 }
 
