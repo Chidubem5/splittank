@@ -151,6 +151,41 @@ body {
   color: var(--text-muted);
 }
 
+/* Currency and units menu, top right on every screen size */
+.units-menu { position: relative; align-self: flex-start; margin: -4px 0 0 auto; }
+@media (min-width: 640px) {
+  .app-header p { margin-left: auto; }
+  .units-menu { order: 1; margin-left: 0; }
+}
+.units-menu summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  list-style: none;
+}
+.units-menu summary::-webkit-details-marker { display: none; }
+.units-menu summary::after { content: '▾'; margin-left: 6px; color: var(--text-muted); }
+.units-menu[open] summary::after { content: '▴'; }
+.units-menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 30;
+  width: min(320px, calc(100vw - 32px));
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+}
+
 /* ═══════════════════════════════════════════
    TRIP TITLE (above the road scene)
 ═══════════════════════════════════════════ */
@@ -502,7 +537,7 @@ input[type="number"]:disabled { opacity: 0.45; cursor: not-allowed; }
   line-height: 1.5;
 }
 
-.manual-state-row { margin-top: 10px; }
+.manual-state-row { display: grid; gap: 8px; margin-top: 10px; }
 .manual-state-row select { width: 100%; }
 
 .enter-manually-link {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { buildSmsUrl } from '../utils/sms'
 import { venmoUrl, cashAppUrl } from '../utils/contact'
+import { formatMoney, plainAmount } from '../utils/money'
 
 function VenmoIcon() {
   return (
@@ -46,9 +47,12 @@ function ArrowIcon() {
   )
 }
 
+// Dollars only: Venmo, Cash App and Zelle read any number as US dollars, so never
+// show these for a trip in another currency.
 export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zelleContact, appleContact }) {
   const [toast, setToast]           = useState(null)
   const [lastClicked, setLastClicked] = useState(null) // tracks which button was last tapped for fallback hint
+  const price = formatMoney(amount)
 
   function fire(msg, key) {
     setToast(msg)
@@ -57,19 +61,19 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
   }
 
   function openVenmo() {
-    window.open(venmoUrl(venmoHandle, amount), '_blank', 'noopener,noreferrer')
+    window.open(venmoUrl(venmoHandle, plainAmount(amount)), '_blank', 'noopener,noreferrer')
     fire('Opening Venmo — recipient and amount pre-filled', 'venmo')
   }
 
   function openCashApp() {
-    window.open(cashAppUrl(cashAppHandle, amount), '_blank', 'noopener,noreferrer')
+    window.open(cashAppUrl(cashAppHandle, plainAmount(amount)), '_blank', 'noopener,noreferrer')
     fire('Opening Cash App — recipient and amount pre-filled', 'cashapp')
   }
 
   // Opens the native Messages app addressed to the driver's phone number.
   // On iPhone this lets the passenger send an Apple Pay payment or just notify.
   function openSMS(phone) {
-    const body = `Here's my gas share: $${amount} — sent via Split Tank (splittank.com)`
+    const body = `Here's my gas share: ${price} — sent via Split Tank (splittank.com)`
     window.location.href = buildSmsUrl(phone, body)
     fire('Opening Messages — tap send when ready', 'sms')
   }
@@ -103,10 +107,10 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
               className="payment-direct-btn"
               style={{ '--btn-accent': '#3D95CE', '--btn-text': '#1A1A2E' }}
               onClick={openVenmo}
-              aria-label={`Pay $${amount} via Venmo to @${venmoHandle}`}
+              aria-label={`Pay ${price} via Venmo to @${venmoHandle}`}
             >
               <span className="pdb-icon"><VenmoIcon /></span>
-              <span className="pdb-text">Pay ${amount} via Venmo</span>
+              <span className="pdb-text">Pay {price} via Venmo</span>
               <ArrowIcon />
             </button>
           )}
@@ -116,10 +120,10 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
               className="payment-direct-btn"
               style={{ '--btn-accent': '#00C244', '--btn-text': '#1A1A2E' }}
               onClick={openCashApp}
-              aria-label={`Pay $${amount} via Cash App to $${cashAppHandle}`}
+              aria-label={`Pay ${price} via Cash App to $${cashAppHandle}`}
             >
               <span className="pdb-icon"><CashAppIcon /></span>
-              <span className="pdb-text">Pay ${amount} via Cash App</span>
+              <span className="pdb-text">Pay {price} via Cash App</span>
               <ArrowIcon />
             </button>
           )}
@@ -129,7 +133,7 @@ export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zel
               className="payment-direct-btn"
               style={{ '--btn-accent': '#34C759', '--btn-text': '#1A1A2E' }}
               onClick={() => openSMS(smsPhone)}
-              aria-label={`Pay $${amount} via iMessage or SMS`}
+              aria-label={`Pay ${price} via iMessage or SMS`}
             >
               <span className="pdb-icon"><MessageIcon /></span>
               <span className="pdb-text">Pay via iMessage / SMS</span>
