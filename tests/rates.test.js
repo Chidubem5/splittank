@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { combineRates } from '../lib/combineRates'
-import { exchangeRateApi, frankfurter, mansa } from '../lib/rateSources'
+import { dolarApi, exchangeRateApi, frankfurter, mansa, tradeNaira } from '../lib/rateSources'
 
 const now = Date.parse('2026-12-30T12:00:00Z')
 const ngn = (rate, date = '2026-12-29') => ({ NGN: { rate, date } })
@@ -58,14 +58,24 @@ describe('reading the sources', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('reads Mansa, leaving out currencies whose offers disagree', async () => {
-    // Fields from the sample on mansaapi.com/stablecoin-fx-api
-    const row = { currency: 'NGN', stablecoin: 'USDT', buy: 1433.32, sell: 1469.57, mid: 1451.45, official: 1393.62, premium_pct: 4.15, confidence: 'ok', as_of: '2026-11-25T00:07:01Z' }
-    answer({ success: true, data: [row, { ...row, currency: 'GHS', mid: null, confidence: 'none' }, { ...row, currency: 'KES', confidence: 'low' }, { ...row, currency: 'ZAR', buy: 19, sell: 18, mid: 18.5 }] })
+    // Fields from the sample on mansaapi.com/stablecoin-fx-api, with the time as the
+    // live API really sends it (an offset, not Z; seen December 30, 2026)
+    const row = { currency: 'NGN', stablecoin: 'USDT', buy: 1433.32, sell: 1469.57, mid: 1451.45, official: 1393.62, premium_pct: 4.15, confidence: 'ok', as_of: '2026-12-30T11:07:02.029+00:00' }
+    answer({ success: true, data: [row, { ...row, currency: 'GHS', mid: null, confidence: 'none' }, { ...row, currency: 'KES', confidence: 'low' }, { ...row, currency: 'ZAR', buy: 19, sell: 18, mid: 18.5 }, { ...row, currency: 'UGX', mid: 3700, as_of: 'yesterday' }] })
     expect(await mansa('key')).toEqual({
-      NGN: { rate: 1451.45, date: '2026-11-25T00:07:01Z', buy: 1433.32, sell: 1469.57, crossed: false },
-      ZAR: { rate: 18.5, date: '2026-11-25T00:07:01Z', buy: 19, sell: 18, crossed: true },
+      NGN: { rate: 1451.45, date: '2026-12-30T11:07:02Z', buy: 1433.32, sell: 1469.57, crossed: false },
+      ZAR: { rate: 18.5, date: '2026-12-30T11:07:02Z', buy: 19, sell: 18, crossed: true },
     })
     expect(fetch.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer key' })
+  })
+
+  it('turns the other street sources\' times into UTC too, as they really send them', async () => {
+    answer({ parallel: { USD: 1495 }, updated: '2026-12-30T12:13:13+00:00' })
+    expect(await tradeNaira()).toEqual({ NGN: { rate: 1495, date: '2026-12-30T12:13:13Z' } })
+    answer({ parallel: { USD: 1495 }, updated: 'soon' })
+    await expect(tradeNaira()).rejects.toThrow('no usable rates')
+    answer({ compra: 1400, venta: 1420, fechaActualizacion: '2026-12-30T21:02:00.000Z' })
+    expect((await dolarApi()).ARS).toEqual({ rate: 1410, date: '2026-12-30T21:02:00Z', buy: 1400, sell: 1420 })
   })
 
   it('fails clearly when an answer has no rates in it', async () => {

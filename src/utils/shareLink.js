@@ -18,7 +18,7 @@ import { STATE_GAS_PRICES } from '../data/gasPrices'
 import { isCountry, isCurrency, isUnits } from '../data/countries'
 import { plainAmount } from './money'
 import { positive } from './number'
-import { KIND_NAMES, RATE_CREDITS } from './rates'
+import { KIND_NAMES, RATE_CREDITS, utcTime } from './rates'
 
 export const MAX_PASSENGERS = 20
 
@@ -53,7 +53,7 @@ export function buildShareParams(trip) {
     p.set('rk', trip.rate.kind)
     if (trip.rate.date) p.set('rd', trip.rate.date)
     if (trip.rate.sources?.length) p.set('rs', trip.rate.sources.join(','))
-    if (trip.rate.takenAt) p.set('ra', trip.rate.takenAt)
+    if (utcTime(trip.rate.takenAt)) p.set('ra', utcTime(trip.rate.takenAt))
   }
   if (trip.perPerson != null) p.set('pp', plainAmount(trip.perPerson, trip.totals))
   return p.toString()
@@ -85,7 +85,7 @@ export function parseShareParams(search) {
       kind: Object.hasOwn(KIND_NAMES, p.get('rk') ?? '') ? p.get('rk') : null,
       date: /^\d{4}-\d\d-\d\d$/.test(p.get('rd') ?? '') ? p.get('rd') : null,
       sources: [...new Set((p.get('rs') ?? '').split(',').filter(source => Object.hasOwn(RATE_CREDITS, source)))],
-      takenAt: /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(p.get('ra') ?? '') && !Number.isNaN(Date.parse(p.get('ra'))) ? p.get('ra') : null,
+      takenAt: utcTime(p.get('ra')),
     },
     units:    isUnits(p.get('un'))     ? p.get('un')  : 'us',
     miles: number('m'),

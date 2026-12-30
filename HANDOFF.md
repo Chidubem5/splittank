@@ -294,6 +294,10 @@ rate (or the official one, saying so; or local money with no pay buttons when th
 and says "The driver's rate has expired, so this uses today's rate." The link preview
 (`middleware.js`) shows no amount for an expired link. Official, typed and dollar rates never expire,
 and US dollar links are unchanged.
+The old rate stays in the link's text after 24 hours; Mansa confirmed by email on Dec 30, 2026 that
+this is fine as long as the page stops using and showing it. Street sources send times in their own
+form (Mansa and tradeNAIRA use `+00:00`), so `utcTime()` in `src/utils/rates.js` turns each into
+UTC `Z` when it's read, drops a rate whose time can't be read, and also reads `ra` in links.
 `v`/`ca` (driver's Venmo/Cash App handles), and `pp` (the headline amount, used by
 `middleware.js` for the link preview). The price and MPG are always included so the passenger sees
 the sender's amount to the cent. Invalid values are dropped, and older links still open.

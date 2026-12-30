@@ -9,7 +9,7 @@ const states = fs.readFileSync(createRequire(import.meta.url).resolve('us-atlas/
 
 // A straight Orlando to Atlanta line, dense enough to look like a road
 const line = (a, b, n = 400) => Array.from({ length: n }, (_, i) => [a[0] + (b[0]-a[0])*i/(n-1), a[1] + (b[1]-a[1])*i/(n-1)])
-const d='2026-12-28', st=(rate,buy,sell)=>({rate,buy,sell,date:'2026-12-28T17:07:00Z',source:'mansa'})
+const d='2026-12-28', st=(rate,buy,sell)=>({rate,buy,sell,date:'2026-12-28T17:07:00.000+00:00',source:'mansa'})   /* Mansa's real time format */
 export const RATES = { official: Object.fromEntries(Object.entries({USD:1,NGN:1400,EUR:0.85,GBP:0.75,JPY:155.2,CAD:1.37,ZAR:17.8,SOS:571,SDG:600,XOF:557.6,MXN:17.9}).map(([k,rate])=>[k,{rate,date:d}])),
   street: { NGN: st(1487,1476,1498), ZAR: st(18.9,18.7,19.1), SOS:{rate:35087,date:'2026-12-01',source:'worldBank',monthly:true} }, sources:{} }
 const PLACES = { orlando: [-81.379, 28.538], atlanta: [-84.388, 33.749], tampa: [-82.458, 27.951], lagos: [3.379, 6.524], ibadan: [3.947, 7.377] }

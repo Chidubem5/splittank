@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildShareParams, parseShareParams, MAX_PASSENGERS } from './shareLink'
+import { linkRateExpired, rateDetails } from './rates'
 
 const trip = {
   country: 'US', currency: 'USD', totals: 'USD', units: 'us',
@@ -67,6 +68,22 @@ describe('share links', () => {
     const params = buildShareParams({ ...naira, rate: { toTotals: 1 / 1487, toUSD: 1 / 1487, kind: 'street', date: '2026-12-30', sources: ['mansa'], takenAt: '2026-12-30T06:07:00Z' } })
     expect(params).toContain('&rs=mansa&ra=2026-12-30T06%3A07%3A00Z&pp=4.91')
     expect(parseShareParams(params).rate).toMatchObject({ sources: ['mansa'], takenAt: '2026-12-30T06:07:00Z' })
+  })
+
+  it('accepts a time with a UTC offset, and always writes it in Z', () => {
+    expect(parseShareParams('?m=300&cur=NGN&rs=mansa&ra=2026-12-30T11%3A07%3A02.029%2B00%3A00').rate.takenAt).toBe('2026-12-30T11:07:02Z')
+    expect(parseShareParams('?m=300&cur=NGN&rs=mansa&ra=2026-12-30T12%3A07%3A02%2B01%3A00').rate.takenAt).toBe('2026-12-30T11:07:02Z')
+    expect(parseShareParams('?m=300&cur=NGN&rs=mansa&ra=2026-12-30T11%3A07%3A02').rate.takenAt).toBeNull()   // no zone: can't tell when
+  })
+
+  it('keeps a fresh Mansa rate, read in Mansa\'s real time format, all the way through a link', () => {
+    const rates = { official: { NGN: { rate: 1400, date: '2026-12-30' } }, street: { NGN: { rate: 1487, date: '2026-12-30T11:07:02.029+00:00', source: 'mansa' } } }
+    const details = rateDetails(rates, 'NGN', 'USD', 'street')
+    const naira = { ...trip, country: 'NG', currency: 'NGN', totals: 'USD', units: 'metric', perPerson: 4.91 }
+    const { rate } = parseShareParams(buildShareParams({ ...naira, rate: { toTotals: 1 / 1487, toUSD: 1 / 1487, kind: 'street', ...details } }))
+    expect(rate.takenAt).toBe('2026-12-30T11:07:02Z')
+    expect(linkRateExpired(rate, Date.parse('2026-12-30T12:07:02Z'))).toBe(false)
+    expect(linkRateExpired(rate, Date.parse('2026-12-31T11:07:03Z'))).toBe(true)
   })
 
   it('leaves both out of official and typed rates', () => {

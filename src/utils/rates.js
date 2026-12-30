@@ -67,6 +67,15 @@ export function tripRates(rates, local, totals, kind, own) {
   return { toTotals: totals === local ? 1 : rate, toUSD: toUSD || null }
 }
 
+// A timestamp as UTC to the second, "2026-12-30T11:07:02Z", or null. Sources
+// send other forms: Mansa and tradeNAIRA "2026-12-30T11:07:02.029+00:00",
+// DolarAPI "…021Z". A time with no zone can't be placed, so it counts as unknown.
+export function utcTime(text) {
+  if (typeof text !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)$/.test(text)) return null
+  const time = Date.parse(text)
+  return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 19) + 'Z' : null
+}
+
 // Credit each street source asks for wherever its rate shows
 export const RATE_CREDITS = {
   mansa:      { text: 'Data by MansaAPI',     href: 'https://mansaapi.com' },
