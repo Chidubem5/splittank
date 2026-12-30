@@ -1,0 +1,39 @@
+name: Check rates
+
+# Once a week, checks that splittank.com/api/rates has a fresh official rate for
+# every currency, that every source answers, and that the naira has a street
+# rate. If not, it opens one issue, or comments on that issue if it's still open.
+on:
+  schedule:
+    - cron: '41 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Address to check
+        default: https://splittank.com/api/rates
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: check-rates
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - id: check
+        env:
+          URL: ${{ inputs.url || 'https://splittank.com/api/rates' }}
+        run: node scripts/check-rates.mjs "$URL" report.md
+      - if: failure() && steps.check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/report-rates-issue.sh report.md
