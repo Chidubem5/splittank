@@ -1,9 +1,9 @@
 import { useId, useState } from 'react'
+import CurrencySearch from './CurrencySearch'
 import NumberInput from './NumberInput'
 import RatePicker from './RatePicker'
 import { useRates } from '../api/rates'
-import { CURRENCY_CODES } from '../data/countries'
-import { currencyName, formatMoney } from '../utils/money'
+import { formatMoney } from '../utils/money'
 import { positive } from '../utils/number'
 import { NO_CHOICE, pairRate, rateKind, rateOptions } from '../utils/rates'
 
@@ -21,10 +21,9 @@ export default function CurrencyConverter({ home }) {
   const rate = pairRate(rates, from, to, kind, positive(choice.own))
   const n    = positive(amount)
 
+  // Picking the currency already on the other side swaps the two
   const menu = (label, value, onChange) => (
-    <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}>
-      {CURRENCY_CODES.map(code => <option key={code} value={code}>{code} · {currencyName(code)}</option>)}
-    </select>
+    <CurrencySearch id={`${id}-${label.toLowerCase()}`} label={label} value={value} onChange={onChange} />
   )
 
   return (

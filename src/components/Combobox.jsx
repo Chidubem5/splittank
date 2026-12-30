@@ -6,7 +6,7 @@ const sameText = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
 // that matches an option in any capitalization is passed on as that option.
 // `search`, if given, turns typed text into the matching options, best first;
 // the best one is highlighted so Enter picks it.
-export default function Combobox({ id, options, value, onChange, placeholder, disabled, search }) {
+export default function Combobox({ id, label, options, value, onChange, placeholder, disabled, search }) {
   const [open, setOpen]               = useState(false)
   const [highlighted, setHighlighted] = useState(-1)
   const [typed, setTyped]             = useState(false)  // false = list everything, even with a value picked
@@ -86,6 +86,7 @@ export default function Combobox({ id, options, value, onChange, placeholder, di
         id={id}
         type="text"
         role="combobox"
+        aria-label={label}
         aria-expanded={showList}
         aria-controls={listId}
         aria-autocomplete="list"

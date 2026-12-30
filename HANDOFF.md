@@ -61,6 +61,7 @@ src/
   `countryNames()`; picking an option is what changes them), and units
     RatePicker.jsx             : shows the rate behind converted totals, with Street, Official and My own rate buttons
     CurrencyConverter.jsx      : converts any amount between two currencies; also opens at splittank.com/#converter
+    CurrencySearch.jsx         : searchable currency box (code, currency name or country) used by the header menu and the converter
     NumberInput.jsx            — number box that ignores scrolling, decimal keypad on phones
     PlaceAutocomplete.jsx      — Mapbox-backed address autocomplete for the route fields
     GasPriceMap.jsx / ElectricityRateMap.jsx — lazy-loaded 50-state heat maps

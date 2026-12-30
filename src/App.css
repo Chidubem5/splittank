@@ -2224,7 +2224,7 @@ input[type="number"]:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .converter-row { display: grid; grid-template-columns: 1fr 44px; gap: 10px; align-items: end; }
 .converter-row .field { grid-column: 1 / -1; margin: 0; }
-.converter-row select { min-width: 0; width: 100%; grid-column: 1; }
+.converter-row .currency-search { min-width: 0; width: 100%; grid-column: 1; }
 .converter-swap {
   grid-column: 2;
   grid-row: 2 / span 2;
@@ -2240,7 +2240,7 @@ input[type="number"]:disabled { opacity: 0.45; cursor: not-allowed; }
 @media (min-width: 640px) {
   .converter-row { grid-template-columns: 160px 1fr 44px 1fr; }
   .converter-row .field { grid-column: 1; }
-  .converter-row select { grid-column: auto; }
+  .converter-row .currency-search { grid-column: auto; }
   .converter-swap { grid-column: auto; grid-row: auto; align-self: end; }
 }
 .converter-result { margin-top: 16px; font-size: 1.05rem; line-height: 1.5; }
