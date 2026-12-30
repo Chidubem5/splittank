@@ -135,6 +135,15 @@ const nigeriaFrom = async p => { await p.locator('.enter-manually-link').click()
   ok('UK back to pounds', await menu(p), '£ GBP · miles')
   await done(p, 'UK')
 }
+{ // A plain US trip in dollars never loads rates, even with a handle, a link and the menu open
+  const p = await open(browser, NEW, '/', { country: 'US' })
+  await p.fill('#miles', '150'); await p.locator('.enter-manually-link').click(); await p.selectOption('select[aria-label="State"]', 'Ohio')
+  await mpg(p, '30'); await p.fill('#venmo', 'alice'); await p.waitForTimeout(300)
+  await p.click('.copy-link-btn'); await p.click('.units-menu summary'); await p.waitForTimeout(300)
+  ok('US trip: dollars', [await menu(p), /^\$\d/.test(await amount(p))], ['$ USD · miles', true])
+  ok('US trip: no rates asked for', p.log.api.includes('/api/rates'), false)
+  await done(p, 'US trip')
+}
 { // Searching the currency menus
   const p = await open(browser, NEW, '/', { country: 'US' })
   await p.click('.units-menu summary')
@@ -144,6 +153,10 @@ const nigeriaFrom = async p => { await p.locator('.enter-manually-link').click()
   ok('Search by name', await options(), ['NGN · Nigerian Naira'])
   await box.nth(0).fill('yen')
   ok('Search by part of a name', (await options()).includes('JPY · Japanese Yen'), true)
+  for (const [q, want] of [['UK', 'GBP · British Pound'], ['Britain', 'GBP · British Pound'], ['Germany', 'EUR · Euro'], ['Senegal', 'XOF · West African CFA Franc'], ['USA', 'USD · US Dollar'], ['usd', 'USD · US Dollar']]) {
+    await box.nth(0).fill(q)
+    ok(`Search "${q}": best match first, code and name only`, (await options())[0], want)
+  }
   await box.nth(0).fill('zzz')
   ok('No matches says so', clean(await p.textContent('.units-menu .combobox-empty')), 'No matches')
   await p.click('.units-menu summary')   // close the menu with the box half typed
@@ -156,7 +169,14 @@ const nigeriaFrom = async p => { await p.locator('.enter-manually-link').click()
   await box.nth(1).press('Escape'); await box.nth(1).blur()
   ok('Prices menu unchanged after Escape', await box.nth(1).inputValue(), 'USD · US Dollar')
   await box.nth(1).fill('naira'); await box.nth(1).press('Enter'); await p.waitForTimeout(80)
-  ok('Enter picks the only match', [await box.nth(1).inputValue(), await menu(p)], ['NGN · Nigerian Naira', '₦ NGN · miles'])
+  // Changing the typed prices' currency leaves totals in the visitor's own currency
+  ok('Enter picks the best match; totals stay in dollars', [await box.nth(1).inputValue(), await menu(p)], ['NGN · Nigerian Naira', 'NGN → USD · miles'])
+  await p.fill('#gas-price', '1050'); await mpg(p, '30'); await p.waitForTimeout(150)
+  ok('Typed naira on a US trip shows dollars', await amount(p), /^\$\d/)
+  await choose(p, 0, 'GBP')
+  ok('A picked totals currency wins', await menu(p), 'NGN → GBP · miles')
+  await choose(p, 1, 'EUR')
+  ok('...and stays when prices change again', await menu(p), 'EUR → GBP · miles')
   await done(p, 'Currency search')
 }
 { // The converter

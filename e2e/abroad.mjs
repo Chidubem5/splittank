@@ -62,7 +62,7 @@ const done = async (p, name) => { ok(`${name}: no page errors`, p.log.errors, []
 }
 { // Remembered units and currency come back, and the currency stays with its country
   const p = await open(browser, NEW, '/', { country: 'LB', storage: { splittank_region_v1: JSON.stringify({ units: 'us', currencies: { LB: 'USD' } }) } })
-  ok('Lebanon with saved dollars and miles', await menu(p), '$ USD · miles')
+  ok('Lebanon with saved dollars and miles', await menu(p), 'USD → LBP · miles') /* typed prices in dollars; totals stay in Lebanon's own currency unless picked */
   ok('Lebanon in dollars: no US state price or toll estimate', [await p.inputValue('#gas-price'), /Enter any tolls you paid/.test(await all(p))], ['', true])
   await done(p, 'Lebanon')
   const q = await open(browser, NEW, '/', { country: 'FR', storage: { splittank_region_v1: JSON.stringify({ units: 'us', currencies: { LB: 'USD' } }) } })

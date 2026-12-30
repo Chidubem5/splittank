@@ -97,7 +97,10 @@ export default function App() {
   const [home, setHome] = useState(() => (isSharedLink ? null : guessCountry()))
   const currencyIn = code => prefs.currencies[code] ?? currencyOf(code)
   const currency = currencyIn(country)
-  const totals   = prefs.totals ?? currencyIn(home)
+  // Totals start in the normal currency of where the visitor is, not the one they
+  // picked for typing prices, so typing naira on a US trip still shows dollars.
+  // A totals currency the person picked wins.
+  const totals   = prefs.totals ?? currencyOf(home)
   const units    = prefs.units ?? unitsOf(country)
   const unit     = UNITS[units]
   const symbol   = currencySymbol(currency)
@@ -2336,7 +2339,7 @@ out geom;`,
         </div>
         {showConverter && (
           <Suspense fallback={null}>
-            <CurrencyConverter home={home ? currencyIn(home) : 'USD'} />
+            <CurrencyConverter home={home ? currencyOf(home) : 'USD'} />
           </Suspense>
         )}
       </div>

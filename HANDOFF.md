@@ -57,7 +57,8 @@ src/
     PaymentButtons.jsx        — Venmo / Cash App / Zelle / Apple Pay deep-link buttons
     Combobox.jsx               — typeahead input used for year/make/model/trim
     StateLookup.jsx            — menu under both maps that reads out one state's price
-    UnitsMenu.jsx              : header menu for the currency totals show in, the currency prices are typed in (both searchable by code or name; picking an option is what changes them), and units
+    UnitsMenu.jsx              : header menu for the currency totals show in, the currency prices are typed in (both searchable by code, currency name or country, including names like UK and USA from
+  `countryNames()`; picking an option is what changes them), and units
     RatePicker.jsx             : shows the rate behind converted totals, with Street, Official and My own rate buttons
     CurrencyConverter.jsx      : converts any amount between two currencies; also opens at splittank.com/#converter
     NumberInput.jsx            — number box that ignores scrolling, decimal keypad on phones
@@ -197,7 +198,8 @@ data and state prices come that way.
   ₦18,500 can never turn into $18,500. Amounts only move between currencies through a rate (see
   "Exchange rates" below).
 - **Totals can show in another currency.** `totals` is the currency the visitor sees totals in. It
-  starts as the currency of `home`, the country their IP address points to, so someone in the US
+  starts as the normal currency of `home`, the country their IP address points to (never the one
+  picked for typing prices), so someone in the US
   planning a trip in Nigeria types naira and sees dollars. "Show totals in" in the header menu
   changes it. Once the person starts typing, a slow IP answer changes neither `country` nor `home`.
 - **Live state prices and toll estimates** only apply when the country is the US and the currency is
