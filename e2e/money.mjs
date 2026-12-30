@@ -1,0 +1,162 @@
+import { chromium, open, text, RATES, NEW } from './lib.mjs'
+const browser = await chromium.launch()
+let bad = 0
+const clean = s => s?.replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim()
+const ok = (name, got, want) => { const pass = want instanceof RegExp ? want.test(got) : JSON.stringify(got) === JSON.stringify(want); if (!pass) bad++; console.log(`${pass ? 'pass' : 'FAIL'}  ${name}${pass ? '' : `\n      got  ${JSON.stringify(got)}\n      want ${want}`}`) }
+const all = async p => (await text(p)).join('\n')
+const amount = async p => clean(await p.textContent('.per-person-amount'))
+const menu = async p => clean(await p.textContent('.units-menu summary')).replace('Currency and units: ', '')
+const mpg = async (p, v) => { await p.click('.manual-mpg-toggle button'); await p.fill('.manual-mpg-row input', v) }
+const links = async p => { await p.waitForTimeout(150); return [...await p.evaluate(() => window.__opened), ...p.log.opened] }
+const done = async (p, name) => { ok(`${name}: no page errors`, p.log.errors, []); await p.context().close() }
+const choose = async (p, i, v) => { if (!await p.locator('.units-menu[open]').count()) await p.click('.units-menu summary'); await p.locator('.units-menu select').nth(i).selectOption(v); await p.waitForTimeout(80) }
+const pick = async (p, label) => { await p.locator('.rate-picker').first().getByRole('button', { name: label }).click(); await p.waitForTimeout(50) }
+const line = async p => clean(await p.locator('.rate-line').first().textContent())
+const trip = async p => { await p.fill('#miles', '150'); await p.fill('#gas-price', '1050'); await mpg(p, '8'); await p.fill('#tolls', '2000'); await p.waitForTimeout(100) }   // ₦14,600, ₦7,300 each
+const share = async p => { await p.click('.copy-link-btn'); return (await links(p)).filter(l => l.startsWith('COPIED')).pop().replace('COPIED ' + NEW, '') }
+const nigeriaFrom = async p => { await p.locator('.enter-manually-link').click(); await p.selectOption('select[aria-label="Country"]', 'NG'); await p.waitForTimeout(100) }
+
+{ // Someone in the US planning a trip in Nigeria: types naira, sees dollars at the street rate
+  const p = await open(browser, NEW, '/', { country: 'US' })
+  ok('US visitor, before: menu', await menu(p), '$ USD · miles')
+  ok('US visitor, before: no rates asked for', p.log.api.includes('/api/rates'), false)
+  await nigeriaFrom(p)
+  ok('US to Nigeria: menu', await menu(p), 'NGN → USD · km')
+  await trip(p)
+  ok('US to Nigeria: share in dollars at street', await amount(p), '$4.91')
+  ok('US to Nigeria: rate line', await line(p), '1 USD = 1,487 NGN · street rate, Dec 28 · Data by MansaAPI')
+  ok('US to Nigeria: credit link', await p.locator('.rate-line a').getAttribute('href'), 'https://mansaapi.com')
+  const t = clean(await all(p))
+  // The "Total:" line only shows on a custom split, as it always has
+  await p.locator('input[name=split]').nth(2).check(); await p.waitForTimeout(100)
+  ok('US to Nigeria: local amounts beside', clean(await p.textContent('.custom-split-result-total')), /Total: \$9\.82 \(₦14,600\.00\)/)
+  await p.locator('input[name=split]').nth(0).check(); await p.waitForTimeout(100)
+  ok('US to Nigeria: local share', t, /₦7,300\.00 in local money/)
+  ok('US to Nigeria: foreign card reminder', t, /Paid with a foreign card\?/)
+  await p.fill('#venmo', 'alice'); await p.waitForTimeout(100)
+  await p.locator('.payment-direct-btn').first().click()
+  ok('US to Nigeria: Venmo asks for dollars', (await links(p)).join(), /amount=4\.91(&|$)/)
+  await pick(p, /Official/)
+  ok('US to Nigeria: official share', await amount(p), '$5.21')
+  await pick(p, /My own/)
+  ok('Own rate empty: shows naira', await amount(p), '₦7,300.00')
+  await p.fill('.own-rate input', '1500')
+  ok('Own rate: share', await amount(p), '$4.87')
+  await pick(p, /Street/)
+  const url = await share(p)
+  ok('Link holds the exact rate', url, /cur=NGN&tc=USD&un=metric.*tx=0\.0006724949563&fx=0\.0006724949563&rk=street&rd=2026-12-28.*pp=4\.91/)
+  await done(p, 'US to Nigeria')
+
+  const q = await open(browser, NEW, url, { country: 'US', rates: null })   // no live rates: the link's own is enough
+  const s = clean(await q.locator('.shared-trip').innerText())
+  ok('Link in the US: owes', s, /^You owe \$4\.91/)
+  ok('Link in the US: trip and rate', s, /150 km trip that cost \$9\.82 \(₦14,600\.00\)\. Converted at 1 USD = 1,487 NGN, street rate, Dec 28\./)
+  await q.locator('.shared-trip .payment-direct-btn').first().click()
+  ok('Link in the US: Venmo in dollars', (await links(q)).join(), /amount=4\.91(&|$)/)
+  await done(q, 'Link in the US')
+  const g = await open(browser, NEW, url, { country: 'GB' })
+  ok('Link in the UK: about pounds', clean(await g.locator('.shared-trip').innerText()), /About £3\.68 in your currency\./)
+  await done(g, 'Link in the UK')
+  const changed = await open(browser, NEW, url, { country: 'US', rates: { ...RATES, street: { NGN: { ...RATES.street.NGN, rate: 3000 } } } })
+  ok('Link keeps its rate when today’s moves', clean(await changed.textContent('.shared-trip-title')), 'You owe $4.91')
+  await done(changed, 'moved rate')
+}
+{ // Someone in Nigeria: all naira, and rates only matter once a US payment app is added
+  const p = await open(browser, NEW, '/', { country: 'NG' })
+  ok('Nigeria: menu', await menu(p), '₦ NGN · km')
+  await trip(p)
+  ok('Nigeria: share', await amount(p), '₦7,300.00')
+  ok('Nigeria: no rates asked for', p.log.api.includes('/api/rates'), false)
+  ok('Nigeria: no pay buttons yet', await p.locator('.payment-direct-btn').count(), 0)
+  await p.fill('#venmo', 'alice'); await p.waitForTimeout(200)
+  ok('Nigeria with Venmo: still naira', await amount(p), '₦7,300.00')
+  await p.locator('.payment-direct-btn').first().click()
+  ok('Nigeria with Venmo: dollars at the trip’s rate, not 7,300', (await links(p)).join(), /amount=4\.91(&|$)/)
+  const url = await share(p)
+  await done(p, 'Nigeria with Venmo')
+  const m = await open(browser, NEW, '/', { country: 'NG' })
+  await trip(m); await m.fill('#venmo', 'alice'); await m.waitForTimeout(200)
+  await m.locator('.request-phone-input').fill('+2348012345678'); await m.click('.request-send-btn')
+  ok('Nigeria with Venmo: message', clean((await links(m)).join()), /is ₦7,300\.00 \(\$4\.91\)\. .*amount=4\.91/)
+  await m.context().close()
+  const q = await open(browser, NEW, url, { country: 'US' })
+  const s = clean(await q.locator('.shared-trip').innerText())
+  ok('That link in the US', s, /^You owe ₦7,300\.00 About \$4\.91 in your currency\..*Venmo and Cash App send US dollars, so you’ll pay \$4\.91\./)
+  await q.locator('.shared-trip .payment-direct-btn').first().click()
+  ok('That link: Venmo', (await links(q)).join(), /amount=4\.91(&|$)/)
+  await done(q, 'That link')
+}
+{ // Street sources down: official, and says so. Then everything down.
+  const off = { official: RATES.official, street: {} }
+  const p = await open(browser, NEW, '/', { country: 'US', rates: off })
+  await nigeriaFrom(p); await trip(p)
+  ok('No street rate: official share', await amount(p), '$5.21')
+  ok('No street rate: says so', await all(p), /There’s no fresh street rate for naira right now, so this is the official one\./)
+  await done(p, 'No street rate')
+  const s = await open(browser, NEW, '/', { country: 'US', rates: { ...off, savedOn: '2026-12-26' } })
+  await nigeriaFrom(s); await trip(s)
+  ok('Saved rates: says when', await all(s), /Live rates are down, so these were saved on Dec 26\./)
+  await done(s, 'Saved rates')
+  const n = await open(browser, NEW, '/', { country: 'US', rates: null })
+  await nigeriaFrom(n); await trip(n); await n.fill('#venmo', 'alice'); await n.waitForTimeout(100)
+  ok('No rates: naira total, never relabelled', await amount(n), '₦7,300.00')
+  ok('No rates: no pay buttons', await n.locator('.payment-direct-btn').count(), 0)
+  ok('No rates: explains', await all(n), /Today’s rates aren’t available right now\. Type the rate you got\./)
+  ok('No rates: link has no rate or handle', await share(n), /^\/\?cc=NG&cur=NGN&un=metric(?!.*(tc=|fx=|v=)).*pp=7300\.00$/)
+  await pick(n, /My own/); await n.fill('.own-rate input', '1487')
+  ok('No rates, typed: share', await amount(n), '$4.91')
+  await done(n, 'No rates')
+}
+{ // Currencies the site must ask about
+  const p = await open(browser, NEW, '/', { country: 'US' })
+  await p.locator('.enter-manually-link').click(); await p.selectOption('select[aria-label="Country"]', 'SD'); await trip(p)
+  ok('Sudan: not converted until asked', await amount(p), /^SDG 7,300\.00$/)
+  ok('Sudan: warns', clean(await all(p)), /far more than the official rate for Sudanese Pound/)
+  await pick(p, /Official/)
+  ok('Sudan: official on request', await amount(p), '$12.17')
+  await p.click('.location-chip-change'); await p.selectOption('select[aria-label="Country"]', 'SO'); await p.waitForTimeout(100)
+  // Changing country empties the price boxes, so the question shows once there's a total again
+  await p.fill('#gas-price', '30000'); await p.fill('#tolls', '0'); await p.waitForTimeout(100)
+  ok('Somalia: asks', clean(await all(p)), /far apart here\. Which one did you get\?/)
+  await pick(p, /Street/)
+  ok('Somalia: monthly estimate', await line(p), /1 USD = 35,087 SOS · street rate, December 2026 · World Bank estimate/)
+  await done(p, 'Sudan and Somalia')
+}
+{ // Totals picked by hand, remembered, currencies without cents
+  const p = await open(browser, NEW, '/', { country: 'GB', locale: 'en-GB' })
+  await p.fill('#miles', '100'); await p.fill('#gas-price', '1.40'); await mpg(p, '40'); await p.waitForTimeout(50)
+  const pounds = await amount(p)
+  await choose(p, 0, 'JPY')
+  ok('UK in yen: share', [pounds, await amount(p)], ['£7.96', '¥1,646'])
+  await p.reload(); await p.waitForTimeout(400)
+  ok('UK in yen: remembered', await menu(p), 'GBP → JPY · miles')
+  await choose(p, 0, 'GBP')
+  ok('UK back to pounds', await menu(p), '£ GBP · miles')
+  await done(p, 'UK')
+}
+{ // The converter
+  const p = await open(browser, NEW, '/', { country: 'US' })
+  await p.locator('.gas-map-toggle-btn').first().click(); await p.waitForSelector('.converter-result'); await p.waitForTimeout(200)
+  const result = async () => clean(await p.textContent('.converter-result'))
+  ok('Converter: starts at dollars to naira, street', await result(), '$100.00 = ₦148,700.00')
+  await p.click('.converter-swap')
+  ok('Converter: swapped', await result(), '₦100.00 = $0.07')
+  await p.fill('.converter input', ''); await p.locator('.converter input').pressSequentially('50,000')   // typed as a person would; a number box can't be filled with a comma
+  ok('Converter: ₦50,000', await result(), '₦50,000.00 = $33.62')
+  await pick(p, /Official/)
+  ok('Converter: official', await result(), '₦50,000.00 = $35.71')
+  await p.locator('.converter select').nth(1).selectOption('GBP')
+  ok('Converter: naira to pounds starts on street again', await result(), '₦50,000.00 = £25.22')
+  await p.locator('.converter select').nth(0).selectOption('GBP')
+  ok('Converter: picking the same one swaps', await result(), '£50,000.00 = ₦99,133,333.33')
+  await p.locator('.converter select').nth(0).selectOption('EUR'); await p.locator('.converter select').nth(1).selectOption('USD')
+  ok('Converter: euros', [await result(), await line(p)], ['€50,000.00 = $58,823.53', '1 EUR = 1.1765 USD · official rate, Dec 28'])
+  await done(p, 'Converter')
+  const h = await open(browser, NEW, '/#converter', { country: 'ZA' })
+  await h.waitForSelector('.converter-result'); await h.waitForTimeout(200)
+  ok('Converter link in South Africa: opens on rand', clean(await h.textContent('.converter-result')), /^\$100\.00 = R ?1,780\.00$|^\$100\.00 = ZAR 1,780\.00$/)
+  await done(h, 'Converter link')
+}
+console.log(bad ? `${bad} PROBLEMS` : 'ALL PASS')
+await browser.close()
+process.exitCode = bad ? 1 : 0
