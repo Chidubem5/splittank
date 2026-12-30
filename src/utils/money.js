@@ -49,5 +49,9 @@ export function formatUnitPrice(price, currency = 'USD', volume = 'gal') {
   return format(currency, digits, display(currency)).format(Number(price.toFixed(digits)))
 }
 
+// Currencies too new for some browsers to have a name for
+const NEW_NAMES = { SLE: 'Sierra Leonean Leone', XCG: 'Caribbean Guilder', ZWG: 'Zimbabwe Gold' }
+
 let names
-export const currencyName = currency => (names ??= new Intl.DisplayNames([LOCALE], { type: 'currency' })).of(currency)
+export const currencyName = currency =>
+  NEW_NAMES[currency] ?? (names ??= new Intl.DisplayNames([LOCALE], { type: 'currency' })).of(currency)

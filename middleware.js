@@ -44,7 +44,8 @@ function buildPreviewCopy(searchParams) {
   const passengers = parseInt(searchParams.get('p') ?? '1', 10)
   const rawMiles = parseFloat(searchParams.get('m'))
   const units    = isUnits(searchParams.get('un')) ? searchParams.get('un') : 'us'
-  const currency = isCurrency(searchParams.get('cur')) ? searchParams.get('cur') : 'USD'
+  // pp is in the totals currency (tc) when it differs from the one paid at the pump
+  const currency = ['tc', 'cur'].map(key => searchParams.get(key)).find(isCurrency) ?? 'USD'
   const amount   = formatMoney(pp, currency)
   const tripInfo = rawMiles > 0 ? ` on a ${tripLength(rawMiles.toFixed(1), units)} trip` : ''
 

@@ -47,8 +47,8 @@ function ArrowIcon() {
   )
 }
 
-// Dollars only: Venmo, Cash App and Zelle read any number as US dollars, so never
-// show these for a trip in another currency.
+// `amount` must be in US dollars: Venmo, Cash App and Zelle read any number as
+// dollars, so a share in another currency has to be converted first.
 export default function PaymentButtons({ amount, venmoHandle, cashAppHandle, zelleContact, appleContact }) {
   const [toast, setToast]           = useState(null)
   const [lastClicked, setLastClicked] = useState(null) // tracks which button was last tapped for fallback hint

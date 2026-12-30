@@ -1,15 +1,73 @@
-// api/rates.js — first look at the keyed sources (preview only for now)
-import { exchangeRateApi, mansa } from '../lib/rateSources.js'
+// api/rates.js — Vercel serverless function
+//
+// Today's exchange rates from every source, combined into one answer.
+//
+//   official  what banks and cards use: Frankfurter, checked against ExchangeRate-API
+//   street    what people pay for cash dollars: Mansa (24 African currencies),
+//             tradeNAIRA (naira backup), DolarAPI (Argentina, Bolivia, Venezuela),
+//             World Bank monthly estimates (Somalia, South Sudan, Yemen)
+//   saved     yesterday's official rates, for when every live source is down. A
+//             daily GitHub job keeps them on the rates-data branch.
+//
+// Needs EXCHANGERATE_API_KEY and MANSA_API_KEY in Vercel. Without one, that
+// source is skipped and the rest still work.
+//
+// Response: see lib/combineRates.js, plus `sources`, the state of each source.
+
+/* global process */
+import { getCache } from '@vercel/functions'
+import { combineRates } from '../lib/combineRates.js'
+import { dolarApi, exchangeRateApi, frankfurter, getJSON, mansa, SourceError, tradeNaira } from '../lib/rateSources.js'
+
+const SAVED_URL = 'https://raw.githubusercontent.com/Chidubem5/splittank/rates-data/rates.json'
+
+const HOUR = 60 * 60
+const officialKey = process.env.EXCHANGERATE_API_KEY?.trim()
+const mansaKey    = process.env.MANSA_API_KEY?.trim()
+
+// How often each source is asked, in seconds. ExchangeRate-API's free plan only
+// changes once a day, and Mansa's allows 100 requests a day.
+const SOURCES = {
+  frankfurter:     { every: HOUR,     read: frankfurter },
+  exchangeRateApi: { every: 6 * HOUR, read: officialKey && (() => exchangeRateApi(officialKey)) },
+  mansa:           { every: HOUR,     read: mansaKey && (() => mansa(mansaKey)) },
+  tradeNaira:      { every: HOUR,     read: tradeNaira },
+  dolarApi:        { every: HOUR,     read: dolarApi },
+  saved:           { every: 6 * HOUR, read: () => getJSON(SAVED_URL) },
+}
+
+// Vercel's cache is shared by every copy of this function, so a source is asked
+// once per period however many people visit. If it then fails, its last answer
+// is used for up to a day (Mansa's limit on keeping a copy), and it is asked
+// again after ten minutes.
+async function load(name, { every, read }) {
+  if (!read) return { state: 'no key' }
+  const cache = getCache({ namespace: 'splittank-rates' })
+  const kept = await cache.get(name).catch(() => null)
+  const now = Date.now() / 1000
+  if (kept && now < kept.askAgain) return kept
+  let next
+  try {
+    next = { value: await read(), readAt: now, askAgain: now + every, state: 'ok' }
+  } catch (error) {
+    const value = kept?.value && now - kept.readAt < 23 * HOUR ? kept.value : null
+    next = { value, readAt: kept?.readAt, askAgain: now + HOUR / 6, state: `failed: ${error instanceof SourceError ? error.message : error.name}` }
+  }
+  const ttl = 24 * HOUR - Math.max(0, now - (next.readAt ?? now))
+  await cache.set(name, next, { ttl: Math.max(60, Math.floor(ttl)) }).catch(() => {})
+  return next
+}
 
 export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 'private, no-store')
-  if (process.env.VERCEL_ENV === 'production') return res.status(404).end()
-  const { EXCHANGERATE_API_KEY, MANSA_API_KEY } = process.env
-  const attempt = async (key, read) => { try { return key ? await read(key) : 'no key' } catch (e) { return `failed: ${e.message}` } }
-  const [official, street] = await Promise.all([attempt(EXCHANGERATE_API_KEY, exchangeRateApi), attempt(MANSA_API_KEY, mansa)])
-  res.status(200).json({
-    keys: { exchangeRateApi: Boolean(EXCHANGERATE_API_KEY), mansa: Boolean(MANSA_API_KEY) },
-    exchangeRateApi: typeof official === 'string' ? official : { count: Object.keys(official).length, NGN: official.NGN, EUR: official.EUR },
-    mansa: typeof street === 'string' ? street : { ...street, data: Array.isArray(street.data) ? { count: street.data.length, codes: street.data.map(r => Object.values(r)[0]), first: street.data.slice(0, 1), NGN: street.data.filter(r => JSON.stringify(r).includes('NGN')) } : street.data },
-  })
+  const names  = Object.keys(SOURCES)
+  const loaded = await Promise.all(names.map(name => load(name, SOURCES[name])))
+  const values = Object.fromEntries(names.map((name, i) => [name, loaded[i].value]))
+  const rates  = combineRates(values)
+
+  if (!Object.keys(rates.official).length) {
+    res.setHeader('Cache-Control', 'no-store')
+    return res.status(502).json({ error: 'No exchange rate source answered' })
+  }
+  res.setHeader('Cache-Control', 's-maxage=900, stale-while-revalidate=3600')
+  res.status(200).json({ ...rates, sources: Object.fromEntries(names.map((name, i) => [name, loaded[i].state])) })
 }

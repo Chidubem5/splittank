@@ -6,24 +6,29 @@ import { UNITS } from '../utils/units'
 // Built once: the calculator redraws on every keystroke
 const CURRENCIES = CURRENCY_CODES.map(code => ({ code, name: currencyName(code) }))
 
-// Header menu for changing the currency and units the country set.
-export default function UnitsMenu({ currency, units, onCurrency, onUnits }) {
+// Header menu. `currency` is what fuel and tolls are paid in, and `totals` is
+// what the results show in.
+export default function UnitsMenu({ currency, totals, units, onCurrency, onTotals, onUnits }) {
   const id     = useId()
   const symbol = currencySymbol(currency)
+  const money  = currency !== totals ? `${currency} → ${totals}` : symbol === currency ? currency : `${symbol} ${currency}`
+  const menu = (name, label, value, onChange) => (
+    <div className="field">
+      <label htmlFor={`${id}-${name}`}>{label}</label>
+      <select id={`${id}-${name}`} value={value} onChange={e => onChange(e.target.value)}>
+        {CURRENCIES.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
+      </select>
+    </div>
+  )
   return (
     <details className="units-menu">
       <summary>
         <span className="sr-only">Currency and units: </span>
-        {symbol !== currency && `${symbol} `}{currency} · {UNITS[units].distanceName}
+        {money} · {UNITS[units].distanceName}
       </summary>
       <div className="units-menu-panel">
-        <div className="field">
-          <label htmlFor={`${id}-currency`}>Currency</label>
-          <select id={`${id}-currency`} value={currency} onChange={e => onCurrency(e.target.value)}>
-            {CURRENCIES.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
-          </select>
-          <p className="county-note">Amounts aren’t converted yet, so type prices in the currency you pick.</p>
-        </div>
+        {menu('totals', 'Show totals in', totals, onTotals)}
+        {menu('currency', 'Prices you type are in', currency, onCurrency)}
         <div className="field">
           <label htmlFor={`${id}-units`}>Units</label>
           <select id={`${id}-units`} value={units} onChange={e => onUnits(e.target.value)}>

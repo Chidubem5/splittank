@@ -39,6 +39,10 @@ describe('link previews', () => {
     expect(d).toContain('on a 150.0 km trip')
   })
 
+  it('shows the share in the totals currency when it was converted', async () => {
+    expect((await title('?cc=NG&cur=NGN&tc=USD&un=metric&m=150&tx=0.000672&pp=4.91'))[0]).toBe('$4.91/person — Split Tank')
+  })
+
   it('ignores a made-up currency or units', async () => {
     expect((await title('?cur=%3Cb%3E&un=parsecs&m=150&pp=5'))[0]).toBe('$5.00/person — Split Tank')
   })
