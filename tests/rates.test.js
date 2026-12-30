@@ -110,3 +110,29 @@ describe('api/rates', () => {
     expect(JSON.stringify(body)).not.toContain('secret')
   })
 })
+
+describe('asking a failed source again', () => {
+  const HOUR = 3600
+  const memory = () => { const m = new Map(); return { get: async k => m.get(k), set: async (k, v) => { m.set(k, v) } } }
+
+  async function requestsInADay(source) {
+    const { load } = await import('../api/rates.js')
+    const read = vi.fn(async () => { throw new Error('down') })
+    const cache = memory()
+    for (let t = 0; t < 24 * HOUR; t += 60) await load('test', { ...source, read }, cache, t)
+    return read.mock.calls.length
+  }
+
+  it('retries the keyed sources once an hour at most', async () => {
+    const { SOURCES } = await import('../api/rates.js')
+    for (const name of ['exchangeRateApi', 'mansa']) {
+      expect(SOURCES[name].retry).toBeGreaterThanOrEqual(HOUR)
+      expect(await requestsInADay(SOURCES[name])).toBeLessThanOrEqual(24)
+    }
+  })
+
+  it('still retries the free sources every ten minutes', async () => {
+    const { SOURCES } = await import('../api/rates.js')
+    expect(await requestsInADay(SOURCES.frankfurter)).toBe(144)
+  })
+})

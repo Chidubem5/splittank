@@ -95,4 +95,8 @@ export const NO_CHOICE = { kind: null, own: '' }
 export const rateKind = (options, choice) =>
   (choice.kind === 'own' || options[choice.kind] ? choice.kind : options.start)
 
+// Dollars per unit of the trip's money, or null when there is no rate yet. A
+// trip in dollars needs none, even while rates load or after they fail.
+export const dollarRate = (currency, tripRate) => tripRate?.toUSD ?? (currency === 'USD' ? 1 : null)
+
 export const KIND_NAMES = { official: 'official rate', street: 'street rate', own: 'driver’s own rate' }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatRate, pairRate, quoteOrder, rateDetails, rateKind, rateOptions, tripRates } from './rates'
+import { dollarRate, formatRate, pairRate, quoteOrder, rateDetails, rateKind, rateOptions, tripRates } from './rates'
 
 const date = '2026-12-29'
 const rates = {
@@ -88,5 +88,17 @@ describe('describing a rate', () => {
 
   it('keeps enough digits at any size', () => {
     expect([1487, 35087.4, 130.24, 17.8346, 0.0005432].map(formatRate)).toEqual(['1,487', '35,087.4', '130.24', '17.835', '0.0005432'])
+  })
+})
+
+describe('dollarRate', () => {
+  it('lets a dollar trip pay in dollars before rates arrive or after they fail', () => {
+    expect(dollarRate('USD', null)).toBe(1)
+    expect(dollarRate('USD', undefined)).toBe(1)
+  })
+
+  it('uses the trip rate when there is one, and nothing otherwise', () => {
+    expect(dollarRate('NGN', { toUSD: 1 / 1487, toTotals: 1 / 1487 })).toBeCloseTo(1 / 1487)
+    expect(dollarRate('NGN', null)).toBeNull()
   })
 })

@@ -25,38 +25,40 @@ const HOUR = 60 * 60
 const officialKey = process.env.EXCHANGERATE_API_KEY?.trim()
 const mansaKey    = process.env.MANSA_API_KEY?.trim()
 
-// How often each source is asked, in seconds. ExchangeRate-API's free plan only
-// changes once a day, and Mansa's allows 100 requests a day.
+// How often each source is asked, and how soon after a failure, in seconds.
+// ExchangeRate-API's free plan only changes once a day and allows 1,500 requests
+// a month; Mansa's allows 100 a day. So the two keyed sources are retried once
+// an hour at most, or a long outage would use up their limits.
 const SOURCES = {
-  frankfurter:     { every: HOUR,     read: frankfurter },
-  exchangeRateApi: { every: 6 * HOUR, read: officialKey && (() => exchangeRateApi(officialKey)) },
-  mansa:           { every: HOUR,     read: mansaKey && (() => mansa(mansaKey)) },
-  tradeNaira:      { every: HOUR,     read: tradeNaira },
-  dolarApi:        { every: HOUR,     read: dolarApi },
-  saved:           { every: 6 * HOUR, read: () => getJSON(SAVED_URL) },
+  frankfurter:     { every: HOUR,     retry: HOUR / 6, read: frankfurter },
+  exchangeRateApi: { every: 6 * HOUR, retry: HOUR,     read: officialKey && (() => exchangeRateApi(officialKey)) },
+  mansa:           { every: HOUR,     retry: HOUR,     read: mansaKey && (() => mansa(mansaKey)) },
+  tradeNaira:      { every: HOUR,     retry: HOUR / 6, read: tradeNaira },
+  dolarApi:        { every: HOUR,     retry: HOUR / 6, read: dolarApi },
+  saved:           { every: 6 * HOUR, retry: HOUR / 6, read: () => getJSON(SAVED_URL) },
 }
 
 // Vercel's cache is shared by every copy of this function, so a source is asked
 // once per period however many people visit. If it then fails, its last answer
 // is used for up to a day (Mansa's limit on keeping a copy), and it is asked
-// again after ten minutes.
-async function load(name, { every, read }) {
+// again after its `retry` period.
+export async function load(name, { every, retry, read }, cache = getCache({ namespace: 'splittank-rates' }), now = Date.now() / 1000) {
   if (!read) return { state: 'no key' }
-  const cache = getCache({ namespace: 'splittank-rates' })
   const kept = await cache.get(name).catch(() => null)
-  const now = Date.now() / 1000
   if (kept && now < kept.askAgain) return kept
   let next
   try {
     next = { value: await read(), readAt: now, askAgain: now + every, state: 'ok' }
   } catch (error) {
     const value = kept?.value && now - kept.readAt < 23 * HOUR ? kept.value : null
-    next = { value, readAt: kept?.readAt, askAgain: now + HOUR / 6, state: `failed: ${error instanceof SourceError ? error.message : error.name}` }
+    next = { value, readAt: kept?.readAt, askAgain: now + retry, state: `failed: ${error instanceof SourceError ? error.message : error.name}` }
   }
   const ttl = 24 * HOUR - Math.max(0, now - (next.readAt ?? now))
   await cache.set(name, next, { ttl: Math.max(60, Math.floor(ttl)) }).catch(() => {})
   return next
 }
+
+export { SOURCES }
 
 export default async function handler(req, res) {
   const names  = Object.keys(SOURCES)

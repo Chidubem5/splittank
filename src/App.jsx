@@ -53,7 +53,7 @@ import { positive } from './utils/number'
 import { formatMoney, formatUnitPrice, plainAmount, currencySymbol } from './utils/money'
 import { UNITS, entryInUS, entryText, fromUS, tripLength } from './utils/units'
 import { useRates } from './api/rates'
-import { formatDay, formatRate, KIND_NAMES, NO_CHOICE, pairRate, rateDetails, rateKind, rateOptions, tripRates } from './utils/rates'
+import { dollarRate, formatDay, formatRate, KIND_NAMES, NO_CHOICE, pairRate, rateDetails, rateKind, rateOptions, tripRates } from './utils/rates'
 import { loadPrefs, savePrefs, guessCountry, detectCountry } from './utils/region'
 import { COUNTRY_CODES, countryName, countryFromAddress, currencyOf, unitsOf, isUnits, fuelWord } from './data/countries'
 import { loadRemembered, saveRemembered, forgetRemembered } from './utils/remembered'
@@ -370,7 +370,7 @@ export default function App() {
     const owed     = result.splitMode === 'custom'
       ? (result.customAmounts?.[idx] ?? result.perPerson)
       : result.perPerson
-    const dollars  = canPayDollars ? owed * tripRate.toUSD : null   // the payment apps read any number as dollars
+    const dollars  = canPayDollars ? owed * toDollars : null   // the payment apps read any number as dollars
     const amount   = dollars && plainAmount(dollars)
     const tripInfo = `${tripLength(Math.round(fromUS('distance', result.miles, units)), units)} trip, ${result.mpg} ${result.isEV ? unit.evName : unit.economyName}`
     const inApp    = dollars && (venmo || cashApp || zelle)
@@ -1145,8 +1145,8 @@ out geom;`,
   const toShown       = tripRate?.toTotals ?? 1
   const show          = amount => formatMoney(amount * toShown, shownIn)
   const showBoth      = amount => (shownIn === currency ? show(amount) : `${show(amount)} (${money(amount)})`)
-  const canPayDollars = Boolean(tripRate?.toUSD) || currency === 'USD'
-  const toDollars     = tripRate?.toUSD ?? 1
+  const canPayDollars = dollarRate(currency, tripRate) !== null
+  const toDollars     = dollarRate(currency, tripRate) ?? 1
 
   const liveResult = (() => {
     const m = entryInUS('distance', miles)
