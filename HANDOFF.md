@@ -2,7 +2,7 @@
 
 **Live site:** https://splittank.com
 **Repo:** `Chidubem5/splittank`, connected to Vercel via GitHub (auto-deploys on push to `main`)
-**Stack:** React 19 + Vite 8, no backend accounts — every calculation lives in component state and (optionally) the shared URL
+**Stack:** React 19 + Vite 6, no backend accounts. Every calculation lives in component state and (optionally) the shared URL
 
 ---
 
@@ -57,7 +57,9 @@ src/
     PaymentButtons.jsx        — Venmo / Cash App / Zelle / Apple Pay deep-link buttons
     Combobox.jsx               — typeahead input used for year/make/model/trim
     StateLookup.jsx            — menu under both maps that reads out one state's price
-    UnitsMenu.jsx              — header menu for changing the currency and units
+    UnitsMenu.jsx              : header menu for the currency totals show in, the currency prices are typed in, and units
+    RatePicker.jsx             : shows the rate behind converted totals, with Street, Official and My own rate buttons
+    CurrencyConverter.jsx      : converts any amount between two currencies; also opens at splittank.com/#converter
     NumberInput.jsx            — number box that ignores scrolling, decimal keypad on phones
     PlaceAutocomplete.jsx      — Mapbox-backed address autocomplete for the route fields
     GasPriceMap.jsx / ElectricityRateMap.jsx — lazy-loaded 50-state heat maps
@@ -69,6 +71,7 @@ src/
     money.js                   — formats every amount; handles currencies without cents
     region.js                  — starting country (IP, then browser language) and the person's saved picks
     number.js                  — parses numbers that only make sense above zero
+    rates.js                   : starting rate for each pair, conversion, and the wording around rates
     sms.js                    — cross-platform sms: deep-link builder (iOS uses &body=, not ?body=)
     stateLookup.js             — point-in-state lookup for route detection (topojson + d3-geo)
     trimPopularity.js          — scores trim strings so the picker defaults to the volume trim
@@ -77,6 +80,24 @@ src/
 tests/server.test.js          — tests for api/context.js and middleware.js (kept out of api/, where
                                  Vercel would deploy it as a function)
 .github/workflows/test.yml    — runs the tests and a build on every pull request
+tests/rates.test.js           : choosing each rate, reading each source, and retrying a failed source
+tests/check-rates.test.js     : the weekly rate check
+.github/workflows/rates.yml   : saves the official and World Bank rates to the rates-data branch each day
+.github/workflows/check-rates.yml : weekly check of /api/rates; opens or updates one GitHub issue
+
+lib/                          : rate code shared by api/rates.js and the scripts
+  rateSources.js               : reads each rate source into one shape, always units per US dollar
+  combineRates.js              : picks which source to use for each currency (no network, fully tested)
+
+scripts/
+  save-rates.mjs               : writes rates.json for the rates-data branch
+  check-rates.mjs              : the weekly check; takes an address or a saved copy
+  report-rates-issue.sh        : opens the check's issue, or comments on it while it's open
+
+e2e/                          : browser checks with every outside service replaced by fixed answers.
+                                 Build origin/main and this branch, serve them on ports 4101 and 4102
+                                 with `vite preview`, then `npm run test:browser` (us.mjs, money.mjs).
+                                 abroad.mjs covers trips outside the US. Needs `npx playwright install chromium`
 
 api/                          — Vercel serverless functions (Node runtime)
   context.js                   — the visitor's country, from the header Vercel adds; stores nothing
@@ -84,6 +105,7 @@ api/                          — Vercel serverless functions (Node runtime)
   electricity.js                — EIA monthly residential electricity rates, proxied
   geocode.js                     — Census Bureau geocoder proxy (CORS)
   tolls.js                        — TomTom routing API toll detection (TOMTOM_KEY stays server-side)
+  rates.js                        : today's exchange rates from every source, combined; caches each source
 
 middleware.js                  — Vercel Edge Middleware: serves link-preview bots (iMessage,
                                    Discord, Slack, …) a static HTML page with OG tags reflecting
@@ -128,8 +150,12 @@ dashboard under Project → Settings → Environment Variables.
 | `VITE_EIA_API_KEY` | https://www.eia.gov/opendata/register.php (free) | For EIA-sourced live gas/electricity prices — AAA prices and static fallbacks work without it |
 | `VITE_MAPBOX_TOKEN` | https://account.mapbox.com/access-tokens | Improves address/POI autocomplete — OSM/Census geocoding works without it |
 | `TOMTOM_KEY` | Vercel dashboard only, never exposed to the browser | For toll detection via TomTom's routing API — falls back to OSM toll-booth detection without it |
+| `EXCHANGERATE_API_KEY` | https://www.exchangerate-api.com (free plan, 1,500 requests a month). Vercel only | Second official rate source. Without it, Frankfurter alone covers every currency |
+| `MANSA_API_KEY` | https://mansaapi.com (free plan, 100 requests a day). Vercel only | Street rates for 24 African currencies. Without it, the naira street rate comes from tradeNAIRA and the others show the official rate |
 
 The app runs fully with none of these set, using static fallback data and OSM/Census geocoding.
+`vercel dev` only loads keys set for Development, and keys marked Sensitive can't be used there, so
+check the two rate keys on a preview's `/api/rates` instead.
 
 ---
 
@@ -167,12 +193,64 @@ data and state prices come that way.
 
 - **Typed numbers** are stored as `{ text, units, currency }`, exactly as typed, and converted for
   display. Switching units and back never changes them.
-- **There are no exchange rates yet.** A price typed in one currency counts as blank in another, so
-  ₦18,500 can never turn into $18,500.
+- **Prices are never relabelled.** A price typed in one currency counts as blank in another, so
+  ₦18,500 can never turn into $18,500. Amounts only move between currencies through a rate (see
+  "Exchange rates" below).
+- **Totals can show in another currency.** `totals` is the currency the visitor sees totals in. It
+  starts as the currency of `home`, the country their IP address points to, so someone in the US
+  planning a trip in Nigeria types naira and sees dollars. "Show totals in" in the header menu
+  changes it. Once the person starts typing, a slow IP answer changes neither `country` nor `home`.
 - **Live state prices and toll estimates** only apply when the country is the US and the currency is
   dollars (`usPrices`). Everyone else types the pump price and any tolls.
-- **Venmo, Cash App and Zelle** read any number as US dollars, so their buttons, links and handles are
-  left out of trips in other currencies.
+- **Venmo, Cash App and Zelle** read any number as US dollars. On a trip in another currency the
+  handle boxes still show, with a note that these apps only send dollars. Once the driver adds a
+  handle, each share is turned into dollars at the trip's rate, and that dollar amount is what the
+  pay buttons, links and text messages ask for. With no rate (all sources down and none typed) the
+  pay buttons stay hidden rather than send the local number as dollars.
+
+---
+
+## Exchange rates
+
+`api/rates.js` combines every source into one answer: `official` and `street` rates per currency,
+always in units per US dollar, plus `sources`, the state of each source (`ok`, `no key` or
+`failed: …`). Each source is cached in Vercel's shared cache, so it's asked once per period however
+many people visit. A failed source keeps its last answer for up to 23 hours. The free sources are
+retried after 10 minutes, the two keyed ones after an hour, so an outage can't use up their limits.
+
+| Source | Used for | Key |
+|---|---|---|
+| Frankfurter | Official rates, main source | None |
+| ExchangeRate-API | Official rates, second check | `EXCHANGERATE_API_KEY` |
+| Mansa API | Street rates, 24 African currencies, hourly. Needs the "Data by MansaAPI" link and no copy kept over 24 hours | `MANSA_API_KEY` |
+| tradeNAIRA | Naira street rate when Mansa is down. Needs its credit link | None |
+| DolarAPI | Street rates for Argentina, Bolivia and Venezuela | None |
+| World Bank | Monthly estimates for Somalia, South Sudan and Yemen, via the saved copy | None |
+
+Rules (`lib/combineRates.js`, all unit-tested):
+
+- Frankfurter wins unless its rate is over 7 days old; then ExchangeRate-API, then the saved copy,
+  with its date shown. ExchangeRate-API stamps every rate with today's date, even wrong ones, so
+  being newer is never a reason to prefer it. A note shows when the two differ by over 2%.
+- A street rate is dropped if it's too old, if buy is above sell, or if it's far from the official
+  rate. Outside naira, a street rate only shows when it's over 2% from the official one.
+- Naira starts on the street rate (the middle of buy and sell). Other currencies start on official,
+  unless street and official are over 50% apart; then the page asks which one the person got.
+- The page always asks for CUP, ERN, ETB, IRR, KPW, LYD, MMK, MWK, SDG, SYP, TMT and ZWG, whose
+  street price is known to be far off with no source to trust.
+
+**Saved copy:** `.github/workflows/rates.yml` runs `scripts/save-rates.mjs` daily and commits
+`rates.json` to the `rates-data` branch, which holds only that file, a `vercel.json` that turns off
+deploys, and a README. `api/rates.js` reads it from raw.githubusercontent.com for the World Bank
+rates, and for official rates if every live source is down. Mansa and tradeNAIRA are never saved.
+
+**Weekly check:** `.github/workflows/check-rates.yml` runs `scripts/check-rates.mjs` against
+splittank.com/api/rates every Monday. It reports any currency with no official rate or one over 10
+days old, any source that isn't `ok`, and a missing naira street rate, in one GitHub issue. Run it on
+a saved copy with `node scripts/check-rates.mjs path/to/rates.json`.
+
+**Converter:** `CurrencyConverter.jsx` converts any amount between any two currencies with the same
+rates and the same Street, Official and My own rate buttons as the trip.
 
 ---
 
@@ -202,6 +280,9 @@ amount outside custom mode), not a single shared number.
 (passengers), `sm` (split mode), `cs` (custom share percentages), `rt` (round trip), `tl` (tolls),
 `mpg` (the efficiency actually used, MPG or mi/kWh), `gp` (gas price), `ev`/`er` (electric mode and
 rate), `cc`/`cur`/`un` (country, currency and units, left out for a US trip in dollars and miles),
+`tc` (the currency totals show in, when it isn't `cur`), the exact rate the driver used: `tx` (totals
+per unit of `cur`), `fx` (US dollars per unit of `cur`, for Venmo and Cash App), `rk` (`street`,
+`official` or `own`) and `rd` (its date), so the passenger pays the same amount however rates move,
 `v`/`ca` (driver's Venmo/Cash App handles), and `pp` (the headline amount, used by
 `middleware.js` for the link preview). The price and MPG are always included so the passenger sees
 the sender's amount to the cent. Invalid values are dropped, and older links still open.
@@ -225,6 +306,9 @@ falls back to that Nominatim approach only if the topology fails to load.
 DNS records on Namecheap (BasicDNS mode, not custom nameservers):
 - A record: `@` → `76.76.21.21`
 - CNAME: `www` → `cname.vercel-dns.com`
+
+The `rates-data` branch is data only: its `vercel.json` turns Vercel deploys off, and the daily job
+commits with `[skip ci]` so Cloudflare Pages skips it too. Never merge it into `main`.
 
 To redeploy: push to `main`. Vercel picks it up automatically within ~30 seconds.
 
