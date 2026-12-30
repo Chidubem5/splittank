@@ -67,7 +67,28 @@ export function tripRates(rates, local, totals, kind, own) {
   return { toTotals: totals === local ? 1 : rate, toUSD: toUSD || null }
 }
 
-// Where the rate for a pair came from: the oldest date, and each street source used.
+// Credit each street source asks for wherever its rate shows
+export const RATE_CREDITS = {
+  mansa:      { text: 'Data by MansaAPI',     href: 'https://mansaapi.com' },
+  tradeNaira: { text: 'Rate from tradeNAIRA', href: 'https://tradenaira.com' },
+  dolarApi:   { text: 'Rate from DolarAPI',   href: 'https://dolarapi.com' },
+  worldBank:  { text: 'World Bank estimate',  href: 'https://microdata.worldbank.org/catalog/6160' },
+}
+
+// Mansa's Free plan lets a shared link keep its rate for 24 hours at most
+// (confirmed by Mansa, December 30, 2026). Official, typed and dollar rates don't expire.
+const KEPT_FOR_A_DAY = new Set(['mansa'])
+const DAY = 24 * 60 * 60 * 1000
+
+// True when a shared link's rate is past what its source allows. A rate that
+// needs a time but has none, or a broken one, counts as expired.
+export function linkRateExpired(rate, now = Date.now()) {
+  if (!rate?.sources?.some(source => KEPT_FOR_A_DAY.has(source))) return false
+  return !(now - Date.parse(rate.takenAt ?? '') < DAY)
+}
+
+// Where the rate for a pair came from: the oldest date, each street source used,
+// and when the oldest rate with a time limit was read (or null).
 export function rateDetails(rates, a, b, kind) {
   const used = [a, b].filter(code => code !== 'USD')
     .map(code => (kind === 'street' && hasStreet(rates, code) ? rates.street[code] : rates.official[code]))
@@ -75,6 +96,7 @@ export function rateDetails(rates, a, b, kind) {
   return {
     date:    used.map(q => q.date.slice(0, 10)).sort()[0] ?? null,
     sources: [...new Set(used.map(q => q.source).filter(Boolean))],
+    takenAt: used.filter(q => KEPT_FOR_A_DAY.has(q.source)).map(q => q.date).sort()[0] ?? null,
     monthly: used.some(q => q.monthly),
     differs: kind === 'official' ? Math.max(0, ...used.map(q => q.differs ?? 0)) : 0,
   }

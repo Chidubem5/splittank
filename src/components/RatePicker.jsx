@@ -2,15 +2,8 @@ import { useId } from 'react'
 import NumberInput from './NumberInput'
 import { currencyName } from '../utils/money'
 import { positive } from '../utils/number'
+import RateCredits from './RateCredits'
 import { formatDay, formatMonth, formatRate, KIND_NAMES, pairRate, quoteOrder, rateDetails, rateKind, rateOptions } from '../utils/rates'
-
-// Mansa and tradeNAIRA are free as long as this link shows wherever their rates do
-const CREDITS = {
-  mansa:      { text: 'Data by MansaAPI',     href: 'https://mansaapi.com' },
-  tradeNaira: { text: 'Rate from tradeNAIRA', href: 'https://tradenaira.com' },
-  dolarApi:   { text: 'Rate from DolarAPI',   href: 'https://dolarapi.com' },
-  worldBank:  { text: 'World Bank estimate',  href: 'https://microdata.worldbank.org/catalog/6160' },
-}
 
 function note({ rates, status, options, kind, details, pair }) {
   if (kind === null) {
@@ -51,9 +44,7 @@ export default function RatePicker({ rates, status, from, to, choice, onChoice }
           1 {base} = {formatRate(rate)} {quote}
           {kind !== 'own' && <span>
             {' '}· {KIND_NAMES[kind]}, {details.monthly ? formatMonth(details.date) : formatDay(details.date)}
-            {details.sources.map(source => (
-              <span key={source}> · <a href={CREDITS[source].href} target="_blank" rel="noopener noreferrer">{CREDITS[source].text}</a></span>
-            ))}
+            <RateCredits sources={details.sources} />
           </span>}
         </p>
       )}

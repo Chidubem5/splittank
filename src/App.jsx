@@ -50,10 +50,10 @@ import { isEmail, buildMailtoUrl, cleanHandle, venmoUrl, cashAppUrl } from './ut
 import { computeSplit, resizeShares } from './utils/computeSplit'
 import { buildShareParams, parseShareParams, MAX_PASSENGERS } from './utils/shareLink'
 import { positive } from './utils/number'
-import { formatMoney, formatUnitPrice, plainAmount, currencySymbol } from './utils/money'
+import { currencyName, formatMoney, formatUnitPrice, plainAmount, currencySymbol } from './utils/money'
 import { UNITS, entryInUS, entryText, fromUS, tripLength } from './utils/units'
 import { useRates } from './api/rates'
-import { dollarRate, formatDay, formatRate, KIND_NAMES, NO_CHOICE, pairRate, rateDetails, rateKind, rateOptions, tripRates } from './utils/rates'
+import { dollarRate, formatDay, formatRate, KIND_NAMES, linkRateExpired, NO_CHOICE, pairRate, rateDetails, rateKind, rateOptions, tripRates } from './utils/rates'
 import { loadPrefs, savePrefs, guessCountry, detectCountry } from './utils/region'
 import { COUNTRY_CODES, countryName, countryFromAddress, currencyOf, unitsOf, isUnits, fuelWord } from './data/countries'
 import { loadRemembered, saveRemembered, forgetRemembered } from './utils/remembered'
@@ -317,13 +317,21 @@ export default function App() {
 
   // ── Share helpers ──────────────────────────────────────────────────────────
 
+  // The rate a new link carries: a street one also names its sources and, for
+  // Mansa, when it was read, so the link can tell when it has to stop using it.
+  function linkRate() {
+    if (kind === 'own') return { ...tripRate, kind, date: null }
+    const details = rateDetails(rates, currency, rateTarget, kind)
+    return { ...tripRate, kind, date: details.date, ...(kind === 'street' && { sources: details.sources, takenAt: details.takenAt }) }
+  }
+
   // Build a URL that opens the calculator with this trip filled in.
   function buildShareURL() {
     // Extra decimals on anything converted, so the passenger's total matches exactly
     const params = buildShareParams({
       country, currency, units, totals: shownIn,
       rate: shownIn !== currency || (currency !== 'USD' && (venmo || cashApp) && canPayDollars)
-        ? { ...tripRate, kind, date: kind === 'own' ? null : rateDetails(rates, currency, rateTarget, kind).date }
+        ? linkRate()
         : null,
       miles: entryText('distance', miles, units, 8),
       gasPrice: entryText('price', gasEntry, units, 8),
@@ -1134,7 +1142,11 @@ out geom;`,
   const appHandles    = Boolean(venmo || cashApp || zelle || apple)
   const needsRate     = totals !== currency || (appHandles && currency !== 'USD')
   const rateTarget    = totals === currency ? 'USD' : totals
-  const usesLinkRate  = isSharedLink && currency === link.currency
+  // A link keeps the driver's rate unless its source only allows that for a
+  // day. Then the amount is worked out again from the local prices at today's
+  // rate of the same kind, so what's shown and what the pay buttons ask for match.
+  const [linkExpired] = useState(() => isSharedLink && linkRateExpired(link.rate))
+  const usesLinkRate  = isSharedLink && currency === link.currency && !linkExpired
   // On a shared link the driver's rate is fixed; live ones only give the
   // passenger a rough figure in their own currency.
   const visitorCurrency = isSharedLink && home ? currencyOf(home) : null
@@ -1144,7 +1156,11 @@ out geom;`,
   const ratePair      = `${currency}/${rateTarget}`
   const choice        = rateChoice.pair === ratePair ? rateChoice : NO_CHOICE
   const chooseRate    = next => setRateChoice({ ...next, pair: ratePair })
-  const kind          = usesLinkRate ? link.rate.kind : rateKind(rateOptions(rates, currency, rateTarget), choice)
+  const rateChoices   = rateOptions(rates, currency, rateTarget)
+  // An expired link's rate is a street one: use today's street rate, or official without one
+  const kind          = usesLinkRate ? link.rate.kind
+    : linkExpired ? (rateChoices.street ? 'street' : rateChoices.official ? 'official' : null)
+    : rateKind(rateChoices, choice)
   const tripRate      = usesLinkRate ? link.rate
     : needsRate ? tripRates(rates, currency, totals, kind, positive(choice.own))
     : { toTotals: 1, toUSD: currency === 'USD' ? 1 : null }
@@ -1254,18 +1270,33 @@ out geom;`,
   const approxShare = (() => {
     if (!wantsApprox || viewerAmount === null) return null
     const [amount, from] = tripRate?.toUSD ? [viewerAmount * tripRate.toUSD, 'USD'] : [viewerAmount * toShown, shownIn]
-    const rate = pairRate(rates, from, visitorCurrency, rateOptions(rates, from, visitorCurrency).start)
-    return rate && `${formatMoney(amount * rate, visitorCurrency)} in your currency`
+    const start = rateOptions(rates, from, visitorCurrency).start
+    const rate = pairRate(rates, from, visitorCurrency, start)
+    return rate && {
+      text: `${formatMoney(amount * rate, visitorCurrency)} in your currency`,
+      sources: start === 'street' ? rateDetails(rates, from, visitorCurrency, start).sources : [],
+    }
   })()
 
   // "1 USD = 1,484 NGN, street rate, Dec 29", from the rate inside a shared link
   const linkRateLine = (() => {
     const perLocal = shownIn !== currency ? toShown : currency !== 'USD' ? tripRate?.toUSD : null
-    if (!usesLinkRate || !perLocal || !kind) return null
+    if (!isSharedLink || !perLocal || !kind) return null
     const target = shownIn !== currency ? shownIn : 'USD'
     const [base, quote, rate] = perLocal < 1 ? [target, currency, 1 / perLocal] : [currency, target, perLocal]
-    return `Converted at 1 ${base} = ${formatRate(rate)} ${quote}, ${KIND_NAMES[kind]}${link.rate.date ? `, ${formatDay(link.rate.date)}` : ''}.`
+    const today = !usesLinkRate && rateDetails(rates, currency, rateTarget, kind)
+    const date = usesLinkRate ? link.rate.date : today.date
+    return {
+      text: `Converted at 1 ${base} = ${formatRate(rate)} ${quote}, ${KIND_NAMES[kind]}${date ? `, ${formatDay(date)}` : ''}.`,
+      sources: kind !== 'street' ? [] : usesLinkRate ? link.rate.sources : today.sources,
+    }
   })()
+
+  // Why an expired link's amount isn't the one the driver saw
+  const linkRateNotes = !linkExpired || ratesStatus === 'loading' ? []
+    : kind === null ? ['The driver’s rate has expired, and today’s rates aren’t available right now, so this shows the amount in local money.']
+    : ['The driver’s rate has expired, so this uses today’s rate.',
+       ...(kind === 'official' ? [`There’s no fresh street rate for ${currencyName(currency)} right now, so this is the official one.`] : [])]
 
   return (
     <div className="app">
@@ -1318,6 +1349,7 @@ out geom;`,
           dollars={viewerAmount !== null && canPayDollars ? viewerAmount * toDollars : null}
           approx={approxShare}
           rateLine={linkRateLine}
+          rateNotes={linkRateNotes}
           passenger={viewerShareIdx}
           onPassengerChange={setViewerShareIdx}
           venmo={venmo}
@@ -2080,7 +2112,7 @@ out geom;`,
               )}
 
               {/* Asks, explains or lets the driver change the rate behind the totals */}
-              {!usesLinkRate && totals !== currency && (
+              {!isSharedLink && totals !== currency && (
                 <RatePicker rates={rates} status={ratesStatus} from={currency} to={rateTarget} choice={choice} onChoice={chooseRate} />
               )}
 
@@ -2188,7 +2220,7 @@ out geom;`,
             </div>
           </div>
 
-          {!usesLinkRate && currency !== 'USD' && appHandles && (<>
+          {!isSharedLink && currency !== 'USD' && appHandles && (<>
             {totals === currency && (
               <RatePicker rates={rates} status={ratesStatus} from={currency} to="USD" choice={choice} onChoice={chooseRate} />
             )}

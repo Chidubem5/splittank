@@ -10,13 +10,15 @@
 // When totals show in another currency (tc), or the driver takes Venmo or Cash
 // App on a trip that isn't in dollars, the link also holds the exact rate used:
 // tx is totals per unit of cur, fx is US dollars per unit of cur, rk is the kind
-// of rate and rd its date.
+// of rate and rd its date. A street rate also names its sources (rs), and one
+// from Mansa says when it was read (ra): Mansa lets a link keep its rate for 24
+// hours, after which the page works the amount out again at today's rate.
 
 import { STATE_GAS_PRICES } from '../data/gasPrices'
 import { isCountry, isCurrency, isUnits } from '../data/countries'
 import { plainAmount } from './money'
 import { positive } from './number'
-import { KIND_NAMES } from './rates'
+import { KIND_NAMES, RATE_CREDITS } from './rates'
 
 export const MAX_PASSENGERS = 20
 
@@ -50,6 +52,8 @@ export function buildShareParams(trip) {
     if (trip.currency !== 'USD' && trip.rate.toUSD) p.set('fx', trip.rate.toUSD.toPrecision(10))
     p.set('rk', trip.rate.kind)
     if (trip.rate.date) p.set('rd', trip.rate.date)
+    if (trip.rate.sources?.length) p.set('rs', trip.rate.sources.join(','))
+    if (trip.rate.takenAt) p.set('ra', trip.rate.takenAt)
   }
   if (trip.perPerson != null) p.set('pp', plainAmount(trip.perPerson, trip.totals))
   return p.toString()
@@ -80,6 +84,8 @@ export function parseShareParams(search) {
       toUSD: currency === 'USD' ? 1 : positive(p.get('fx')),
       kind: Object.hasOwn(KIND_NAMES, p.get('rk') ?? '') ? p.get('rk') : null,
       date: /^\d{4}-\d\d-\d\d$/.test(p.get('rd') ?? '') ? p.get('rd') : null,
+      sources: [...new Set((p.get('rs') ?? '').split(',').filter(source => Object.hasOwn(RATE_CREDITS, source)))],
+      takenAt: /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(p.get('ra') ?? '') && !Number.isNaN(Date.parse(p.get('ra'))) ? p.get('ra') : null,
     },
     units:    isUnits(p.get('un'))     ? p.get('un')  : 'us',
     miles: number('m'),

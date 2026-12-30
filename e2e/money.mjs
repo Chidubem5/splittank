@@ -62,6 +62,49 @@ const nigeriaFrom = async p => { await p.locator('.enter-manually-link').click()
   ok('Link keeps its rate when today’s moves', clean(await changed.textContent('.shared-trip-title')), 'You owe $4.91')
   await done(changed, 'moved rate')
 }
+{ // Mansa lets a link keep its rate for 24 hours. Its rate was read Dec 28, 17:07 UTC.
+  const p = await open(browser, NEW, '/', { country: 'US' })
+  await nigeriaFrom(p); await trip(p); await p.fill('#venmo', 'alice'); await p.waitForTimeout(100)
+  const url = await share(p)
+  ok('Mansa link names its source and when the rate was read', url, /&rs=mansa&ra=2026-12-28T17%3A07%3A00Z&pp=4\.91$/)
+  await done(p, 'Mansa link')
+  const moved = { ...RATES, street: { ...RATES.street, NGN: { ...RATES.street.NGN, rate: 3000, date: '2026-12-29T17:00:00Z' } } }
+  const credit = async q => { const a = q.locator('.shared-trip a', { hasText: 'Data by MansaAPI' }); const n = await a.count(); return [n, n ? await a.first().getAttribute('href') : null] }
+
+  const fresh = await open(browser, NEW, url, { country: 'US', rates: moved, time: '2026-12-29T17:06:00Z' })
+  const f = clean(await fresh.locator('.shared-trip').innerText())
+  ok('Just under 24 hours: the driver\'s amount', f, /^You owe \$4\.91/)
+  ok('Just under 24 hours: no expiry note', /expired/.test(f), false)
+  ok('Just under 24 hours: Mansa credited, linked', await credit(fresh), [1, 'https://mansaapi.com'])
+  await fresh.locator('.shared-trip .payment-direct-btn').first().click()
+  ok('Just under 24 hours: Venmo asks for 4.91', (await links(fresh)).join(), /amount=4\.91(&|$)/)
+  await done(fresh, 'Under 24 hours')
+
+  const old = await open(browser, NEW, url, { country: 'US', rates: moved, time: '2026-12-29T17:08:00Z' })
+  const o = clean(await old.locator('.shared-trip').innerText())
+  ok('Just over 24 hours: today\'s street rate', o, /^You owe \$2\.43/)
+  ok('Just over 24 hours: says why', o, /The driver’s rate has expired, so this uses today’s rate\./)
+  ok('Just over 24 hours: total from local amounts', o, /150 km trip that cost \$4\.87 \(₦14,600\.00\)\./)
+  ok('Just over 24 hours: today\'s rate shown', o, /Converted at 1 USD = 3,000 NGN, street rate, Dec 29\./)
+  ok('Just over 24 hours: Mansa still credited', await credit(old), [1, 'https://mansaapi.com'])
+  await old.locator('.shared-trip .payment-direct-btn').first().click()
+  ok('Just over 24 hours: Venmo matches what\'s shown', (await links(old)).join(), /amount=2\.43(&|$)/)
+  await done(old, 'Over 24 hours')
+
+  const noStreet = await open(browser, NEW, url, { country: 'US', rates: { official: RATES.official, street: {} }, time: '2026-12-29T17:08:00Z' })
+  const n = clean(await noStreet.locator('.shared-trip').innerText())
+  ok('Expired, no street rate: official', n, /^You owe \$5\.21/)
+  ok('Expired, no street rate: says so', n, /expired, so this uses today’s rate\. There’s no fresh street rate for Nigerian Naira right now, so this is the official one\./)
+  ok('Expired, no street rate: no Mansa credit', (await credit(noStreet))[0], 0)
+  await done(noStreet, 'Expired, no street')
+
+  const none = await open(browser, NEW, url, { country: 'US', rates: null, time: '2026-12-29T17:08:00Z' })
+  const z = clean(await none.locator('.shared-trip').innerText())
+  ok('Expired, no rates: local money', z, /^You owe ₦7,300\.00/)
+  ok('Expired, no rates: says so', z, /today’s rates aren’t available right now, so this shows the amount in local money\./)
+  ok('Expired, no rates: no pay buttons', await none.locator('.shared-trip .payment-direct-btn').count(), 0)
+  await done(none, 'Expired, no rates')
+}
 { // Someone in Nigeria: all naira, and rates only matter once a US payment app is added
   const p = await open(browser, NEW, '/', { country: 'NG' })
   ok('Nigeria: menu', await menu(p), '₦ NGN · km')

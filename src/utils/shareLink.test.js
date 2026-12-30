@@ -62,6 +62,30 @@ describe('share links', () => {
     expect(params).toContain('pp=12.34')
   })
 
+  it('names a street rate\'s sources and when a Mansa rate was read', () => {
+    const naira = { ...trip, country: 'NG', currency: 'NGN', totals: 'USD', units: 'metric', venmo: '', perPerson: 4.91 }
+    const params = buildShareParams({ ...naira, rate: { toTotals: 1 / 1487, toUSD: 1 / 1487, kind: 'street', date: '2026-12-30', sources: ['mansa'], takenAt: '2026-12-30T06:07:00Z' } })
+    expect(params).toContain('&rs=mansa&ra=2026-12-30T06%3A07%3A00Z&pp=4.91')
+    expect(parseShareParams(params).rate).toMatchObject({ sources: ['mansa'], takenAt: '2026-12-30T06:07:00Z' })
+  })
+
+  it('leaves both out of official and typed rates', () => {
+    const naira = { ...trip, country: 'NG', currency: 'NGN', totals: 'USD', units: 'metric' }
+    for (const kind of ['official', 'own']) {
+      expect(buildShareParams({ ...naira, rate: { toTotals: 1 / 1400, toUSD: 1 / 1400, kind, date: null } })).not.toMatch(/rs=|ra=/)
+    }
+  })
+
+  it('drops made-up sources and times', () => {
+    expect(parseShareParams('?m=300&cur=NGN&rs=mansa,evil,mansa&ra=%3Cb%3E').rate).toMatchObject({ sources: ['mansa'], takenAt: null })
+    expect(parseShareParams('?m=300&cur=NGN&ra=2026-13-45T99:00:00Z').rate.takenAt).toBeNull()
+    expect(parseShareParams('?m=300').rate).toMatchObject({ sources: [], takenAt: null })
+  })
+
+  it('makes US dollar links exactly as before', () => {
+    expect(buildShareParams(trip)).toBe('m=448.8&st=Florida&mpg=31.2857&gp=3.06&p=2&rt=1&tl=6.54&v=alice&pp=17.01')
+  })
+
   it('ignores totals in a currency the link has no rate for', () => {
     expect(parseShareParams('?m=300&cur=NGN&tc=USD')).toMatchObject({ currency: 'NGN', totals: 'NGN', rate: { toTotals: 1, toUSD: null } })
     expect(parseShareParams('?m=300&cur=NGN&tc=USD&tx=0.0007&rk=toString&rd=%3Cb%3E')).toMatchObject({ totals: 'USD', rate: { toTotals: 0.0007, kind: null, date: null } })

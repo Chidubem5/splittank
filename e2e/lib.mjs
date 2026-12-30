@@ -15,13 +15,13 @@ export const RATES = { official: Object.fromEntries(Object.entries({USD:1,NGN:14
 const PLACES = { orlando: [-81.379, 28.538], atlanta: [-84.388, 33.749], tampa: [-82.458, 27.951], lagos: [3.379, 6.524], ibadan: [3.947, 7.377] }
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) })
 
-export async function open(browser, base, path, { country = 'US', locale = 'en-US', address, storage, scheme, contextDelay = 0, width = 390, rates = RATES } = {}) {
+export async function open(browser, base, path, { country = 'US', locale = 'en-US', address, storage, scheme, contextDelay = 0, width = 390, rates = RATES, time = '2026-12-28T14:00:00-05:00' } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 2, locale, permissions: ['geolocation'], geolocation: { latitude: 6.52, longitude: 3.38 }, isMobile: width < 700, hasTouch: true, timezoneId: 'America/New_York' })
   const page = await ctx.newPage()
   page.log = { errors: [], opened: [], api: [] }
   page.on('pageerror', e => page.log.errors.push(String(e)))
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) page.log.errors.push(m.text()) })
-  await page.clock.install({ time: new Date('2026-12-28T14:00:00-05:00') })
+  await page.clock.install({ time: new Date(time) })
   await page.addInitScript(s => {
     window.__opened = []
     window.open = url => { window.__opened.push(url); return null }

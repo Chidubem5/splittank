@@ -37,6 +37,8 @@ const done = async (p, name) => { ok(`${name}: no page errors`, p.log.errors, []
   const q = await open(browser, NEW, url, { country: 'US' })
   ok('Nigeria link opened in the US: owes', (await q.textContent('.shared-trip-title')).replace(/[\u00a0\u202f]/g, ' '), 'You owe ₦7,300.00')
   ok('Nigeria link: note', await q.locator('.shared-trip-note', { hasText: 'Your share' }).textContent(), 'Your share of a 150 km trip that cost ₦14,600.00.')
+  const about = q.locator('.shared-trip-note', { hasText: 'About' })
+  ok('Nigeria link: About line at the street rate, credited', [(await about.textContent()).replace(/[\u00a0\u202f]/g, ' '), await about.locator('a').getAttribute('href')], ['About $4.91 in your currency. · Data by MansaAPI', 'https://mansaapi.com'])
   ok('Nigeria link: no pay buttons, no menu', await q.locator('.payment-direct-btn, .units-menu').count(), 0)
   ok('Nigeria link: tells them to ask', await q.locator('.shared-trip').innerText(), /Ask the driver/)
   await done(q, 'Nigeria link'); 

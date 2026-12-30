@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dollarRate, formatRate, pairRate, quoteOrder, rateDetails, rateKind, rateOptions, tripRates } from './rates'
+import { dollarRate, formatRate, linkRateExpired, pairRate, quoteOrder, rateDetails, rateKind, rateOptions, tripRates } from './rates'
 
 const date = '2026-12-29'
 const rates = {
@@ -80,10 +80,17 @@ describe('converting', () => {
 
 describe('describing a rate', () => {
   it('gives the oldest date and every street source', () => {
-    expect(rateDetails(rates, 'GBP', 'EUR', 'official')).toEqual({ date: '2026-12-28', sources: [], monthly: false, differs: 0 })
+    expect(rateDetails(rates, 'GBP', 'EUR', 'official')).toEqual({ date: '2026-12-28', sources: [], takenAt: null, monthly: false, differs: 0 })
     expect(rateDetails(rates, 'NGN', 'USD', 'street')).toMatchObject({ date: '2026-12-30', sources: ['mansa'] })
     expect(rateDetails(rates, 'SOS', 'NGN', 'street')).toMatchObject({ date: '2026-12-01', sources: ['worldBank', 'mansa'], monthly: true })
     expect(rateDetails(rates, 'XOF', 'USD', 'official').differs).toBe(0.04)
+  })
+
+  it('says when a Mansa rate was read, the oldest if there are two', () => {
+    expect(rateDetails(rates, 'NGN', 'USD', 'street').takenAt).toBe('2026-12-30T06:07:00Z')
+    expect(rateDetails({ ...rates, street: { ...rates.street, ZAR: { ...rates.street.ZAR, date: '2026-12-30T05:00:00Z' } } }, 'NGN', 'ZAR', 'street').takenAt).toBe('2026-12-30T05:00:00Z')
+    expect(rateDetails(rates, 'NGN', 'USD', 'official').takenAt).toBeNull()
+    expect(rateDetails(rates, 'SOS', 'USD', 'street').takenAt).toBeNull()   // World Bank has no time limit
   })
 
   it('keeps enough digits at any size', () => {
@@ -100,5 +107,31 @@ describe('dollarRate', () => {
   it('uses the trip rate when there is one, and nothing otherwise', () => {
     expect(dollarRate('NGN', { toUSD: 1 / 1487, toTotals: 1 / 1487 })).toBeCloseTo(1 / 1487)
     expect(dollarRate('NGN', null)).toBeNull()
+  })
+})
+
+describe('when a shared link stops using its rate', () => {
+  const read = Date.parse('2026-12-30T06:07:00Z')
+  const mansa = { kind: 'street', sources: ['mansa'], takenAt: '2026-12-30T06:07:00Z' }
+  const minute = 60 * 1000, day = 24 * 60 * minute
+
+  it('keeps a Mansa rate for just under 24 hours and drops it after', () => {
+    expect(linkRateExpired(mansa, read + day - minute)).toBe(false)
+    expect(linkRateExpired(mansa, read + day)).toBe(true)
+    expect(linkRateExpired(mansa, read + day + minute)).toBe(true)
+  })
+
+  it('drops a Mansa rate with no time, or a broken one', () => {
+    expect(linkRateExpired({ ...mansa, takenAt: null }, read)).toBe(true)
+    expect(linkRateExpired({ ...mansa, takenAt: 'soon' }, read)).toBe(true)
+  })
+
+  it('never drops official, typed, other street or dollar rates, or old links', () => {
+    const later = read + 365 * day
+    expect(linkRateExpired({ kind: 'official', sources: [], takenAt: null }, later)).toBe(false)
+    expect(linkRateExpired({ kind: 'own', sources: [] }, later)).toBe(false)
+    expect(linkRateExpired({ kind: 'street', sources: ['tradeNaira'], takenAt: null }, later)).toBe(false)
+    expect(linkRateExpired({ toTotals: 1, toUSD: 1, kind: null }, later)).toBe(false)
+    expect(linkRateExpired(undefined, later)).toBe(false)
   })
 })

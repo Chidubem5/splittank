@@ -60,6 +60,7 @@ src/
     UnitsMenu.jsx              : header menu for the currency totals show in, the currency prices are typed in (both searchable by code, currency name or country, including names like UK and USA from
   `countryNames()`; picking an option is what changes them), and units
     RatePicker.jsx             : shows the rate behind converted totals, with Street, Official and My own rate buttons
+    RateCredits.jsx            : the linked credit each street source asks for (RATE_CREDITS in utils/rates.js)
     CurrencyConverter.jsx      : converts any amount between two currencies; also opens at splittank.com/#converter
     CurrencySearch.jsx         : searchable currency box (code, currency name or country) used by the header menu and the converter
     NumberInput.jsx            — number box that ignores scrolling, decimal keypad on phones
@@ -225,7 +226,7 @@ retried after 10 minutes, the two keyed ones after an hour, so an outage can't u
 |---|---|---|
 | Frankfurter | Official rates, main source | None |
 | ExchangeRate-API | Official rates, second check | `EXCHANGERATE_API_KEY` |
-| Mansa API | Street rates, 24 African currencies, hourly. Needs the "Data by MansaAPI" link and no copy kept over 24 hours | `MANSA_API_KEY` |
+| Mansa API | Street rates, 24 African currencies, hourly. Free plan confirmed by Mansa on Dec 30, 2026 for the trip converter and the converter box, with "Data by MansaAPI" linked to mansaapi.com wherever its rates show (shared trips included). No copy kept over 24 hours, and a shared link keeps its rate for 24 hours at most | `MANSA_API_KEY` |
 | tradeNAIRA | Naira street rate when Mansa is down. Needs its credit link | None |
 | DolarAPI | Street rates for Argentina, Bolivia and Venezuela | None |
 | World Bank | Monthly estimates for Somalia, South Sudan and Yemen, via the saved copy | None |
@@ -285,7 +286,14 @@ amount outside custom mode), not a single shared number.
 rate), `cc`/`cur`/`un` (country, currency and units, left out for a US trip in dollars and miles),
 `tc` (the currency totals show in, when it isn't `cur`), the exact rate the driver used: `tx` (totals
 per unit of `cur`), `fx` (US dollars per unit of `cur`, for Venmo and Cash App), `rk` (`street`,
-`official` or `own`) and `rd` (its date), so the passenger pays the same amount however rates move,
+`official` or `own`) and `rd` (its date), so the passenger pays the same amount however rates move.
+A street rate also carries `rs` (its sources, for their credit links) and, from Mansa, `ra` (when
+Mansa's rate was read). Mansa's terms let a link keep its rate for 24 hours: after that the page
+ignores `tx`, `fx` and `pp`, works the amount out again from the local prices at today's street
+rate (or the official one, saying so; or local money with no pay buttons when there are no rates),
+and says "The driver's rate has expired, so this uses today's rate." The link preview
+(`middleware.js`) shows no amount for an expired link. Official, typed and dollar rates never expire,
+and US dollar links are unchanged.
 `v`/`ca` (driver's Venmo/Cash App handles), and `pp` (the headline amount, used by
 `middleware.js` for the link preview). The price and MPG are always included so the passenger sees
 the sender's amount to the cent. Invalid values are dropped, and older links still open.
