@@ -57,7 +57,7 @@ src/
     PaymentButtons.jsx        — Venmo / Cash App / Zelle / Apple Pay deep-link buttons
     Combobox.jsx               — typeahead input used for year/make/model/trim
     StateLookup.jsx            — menu under both maps that reads out one state's price
-    UnitsMenu.jsx              : header menu for the currency totals show in, the currency prices are typed in, and units
+    UnitsMenu.jsx              : header menu for the currency totals show in, the currency prices are typed in (both searchable by code or name; picking an option is what changes them), and units
     RatePicker.jsx             : shows the rate behind converted totals, with Street, Official and My own rate buttons
     CurrencyConverter.jsx      : converts any amount between two currencies; also opens at splittank.com/#converter
     NumberInput.jsx            — number box that ignores scrolling, decimal keypad on phones

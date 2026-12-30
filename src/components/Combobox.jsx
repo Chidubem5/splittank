@@ -33,6 +33,11 @@ export default function Combobox({ id, options, value, onChange, placeholder, di
     return () => document.removeEventListener('pointerdown', onOutsidePress)
   }, [])
 
+  // A new search starts at the top of its results, not where the full list was scrolled.
+  useEffect(() => {
+    if (typed && listRef.current) listRef.current.scrollTop = 0
+  }, [typed, value])
+
   // Keep the highlighted option visible while arrowing through a long list.
   useEffect(() => {
     if (showList && highlighted >= 0) listRef.current?.children[highlighted]?.scrollIntoView({ block: 'nearest' })

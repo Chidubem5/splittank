@@ -9,7 +9,8 @@ const menu = async p => clean(await p.textContent('.units-menu summary')).replac
 const mpg = async (p, v) => { await p.click('.manual-mpg-toggle button'); await p.fill('.manual-mpg-row input', v) }
 const links = async p => { await p.waitForTimeout(150); return [...await p.evaluate(() => window.__opened), ...p.log.opened] }
 const done = async (p, name) => { ok(`${name}: no page errors`, p.log.errors, []); await p.context().close() }
-const choose = async (p, i, v) => { if (!await p.locator('.units-menu[open]').count()) await p.click('.units-menu summary'); await p.locator('.units-menu select').nth(i).selectOption(v); await p.waitForTimeout(80) }
+// i: 0 = Show totals in, 1 = Prices you type are in. Searches, then picks from the list.
+const choose = async (p, i, v) => { if (!await p.locator('.units-menu[open]').count()) await p.click('.units-menu summary'); await p.locator('.units-menu .combobox input').nth(i).fill(v); await p.locator('.units-menu .combobox-option', { hasText: v + ' ·' }).first().click(); await p.waitForTimeout(80) }
 const pick = async (p, label) => { await p.locator('.rate-picker').first().getByRole('button', { name: label }).click(); await p.waitForTimeout(50) }
 const line = async p => clean(await p.locator('.rate-line').first().textContent())
 const trip = async p => { await p.fill('#miles', '150'); await p.fill('#gas-price', '1050'); await mpg(p, '8'); await p.fill('#tolls', '2000'); await p.waitForTimeout(100) }   // ₦14,600, ₦7,300 each
@@ -133,6 +134,30 @@ const nigeriaFrom = async p => { await p.locator('.enter-manually-link').click()
   await choose(p, 0, 'GBP')
   ok('UK back to pounds', await menu(p), '£ GBP · miles')
   await done(p, 'UK')
+}
+{ // Searching the currency menus
+  const p = await open(browser, NEW, '/', { country: 'US' })
+  await p.click('.units-menu summary')
+  const box = p.locator('.units-menu .combobox input')
+  const options = async () => (await p.locator('.units-menu .combobox-option').allTextContents()).map(clean)
+  await box.nth(0).fill('naira')
+  ok('Search by name', await options(), ['NGN · Nigerian Naira'])
+  await box.nth(0).fill('yen')
+  ok('Search by part of a name', (await options()).includes('JPY · Japanese Yen'), true)
+  await box.nth(0).fill('zzz')
+  ok('No matches says so', clean(await p.textContent('.units-menu .combobox-empty')), 'No matches')
+  await p.click('.units-menu summary')   // close the menu with the box half typed
+  ok('Half typed: nothing changes', await menu(p), '$ USD · miles')
+  await p.click('.units-menu summary')
+  ok('Half typed: box shows the currency again', await box.nth(0).inputValue(), 'USD · US Dollar')
+  await p.fill('#miles', '150'); await p.fill('#gas-price', '3.10'); await p.waitForTimeout(50)
+  await box.nth(1).fill('dollar')
+  ok('Typing in prices menu keeps the typed price', await p.inputValue('#gas-price'), '3.10')
+  await box.nth(1).press('Escape'); await box.nth(1).blur()
+  ok('Prices menu unchanged after Escape', await box.nth(1).inputValue(), 'USD · US Dollar')
+  await box.nth(1).fill('naira'); await box.nth(1).press('Enter'); await p.waitForTimeout(80)
+  ok('Enter picks the only match', [await box.nth(1).inputValue(), await menu(p)], ['NGN · Nigerian Naira', '₦ NGN · miles'])
+  await done(p, 'Currency search')
 }
 { // The converter
   const p = await open(browser, NEW, '/', { country: 'US' })

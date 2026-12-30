@@ -7,6 +7,8 @@ const amount = async p => (await p.textContent('.per-person-amount')).replace(/[
 const menu = async p => (await p.textContent('.units-menu summary')).replace('Currency and units: ', '').replace(/[\u00a0\u202f]/g, ' ').trim()
 const mpg = async (p, v) => { await p.click('.manual-mpg-toggle button'); await p.fill('.manual-mpg-row input', v) }
 const links = async p => { await p.waitForTimeout(150); return [...await p.evaluate(() => window.__opened), ...p.log.opened] }
+// Prices you type are in: search, then pick from the list
+const currency = async (p, code) => { await p.locator('.units-menu .combobox input').nth(1).fill(code); await p.locator('.units-menu .combobox-option', { hasText: code + ' ·' }).first().click(); await p.waitForTimeout(80) }
 const done = async (p, name) => { ok(`${name}: no page errors`, p.log.errors, []); await p.context().close() }
 
 { // Nigeria: 150 km, 8 L/100 km, ₦1,050 a litre, ₦2,000 tolls = 12,600 + 2,000 → 7,300 each
@@ -39,22 +41,22 @@ const done = async (p, name) => { ok(`${name}: no page errors`, p.log.errors, []
   ok('Nigeria link: tells them to ask', await q.locator('.shared-trip').innerText(), /Ask the driver/)
   await done(q, 'Nigeria link'); 
   // Units there and back
-  await p.click('.units-menu summary'); await p.locator('.units-menu select').nth(2).selectOption('us')
+  await p.click('.units-menu summary'); await p.locator('.units-menu select').nth(0).selectOption('us')
   ok('Units to miles: box', await p.inputValue('#miles'), '93.2')
   ok('Units to miles: same share', await amount(p), '₦7,300.00')
   ok('Units to miles: price per gallon', await p.inputValue('#gas-price'), '3974.6824')
   await p.click('.copy-link-btn'); const u2 = (await links(p)).filter(x => x.startsWith('COPIED')).pop().replace('COPIED ' + NEW, '')
   const r = await open(browser, NEW, u2, { country: 'US' })
   ok('Converted link still exact', (await r.textContent('.shared-trip-title')).replace(/[\u00a0\u202f]/g, ' '), 'You owe ₦7,300.00'); await done(r, 'converted link')
-  await p.locator('.units-menu select').nth(2).selectOption('metric')
+  await p.locator('.units-menu select').nth(0).selectOption('metric')
   ok('Units back to km: box', await p.inputValue('#miles'), '150')
   ok('Units back to km: price', await p.inputValue('#gas-price'), '1050')
   // Currency switch must never relabel naira as dollars
-  await p.locator('.units-menu select').nth(1).selectOption('USD')
+  await currency(p, 'USD')
   ok('Currency to USD: price box empties', await p.inputValue('#gas-price'), '')
   ok('Currency to USD: tolls empty', await p.inputValue('#tolls'), '')
   ok('Currency to USD: no total', await p.locator('.per-person-amount').count(), 0)
-  await p.locator('.units-menu select').nth(1).selectOption('NGN')
+  await currency(p, 'NGN')
   ok('Currency back: total returns', await amount(p), '₦7,300.00')
   await done(p, 'Nigeria')
 }
@@ -89,7 +91,7 @@ for (const [c, want] of [['GB', '£ GBP · miles'], ['FR', '€ EUR · km'], ['J
   await p.click('.location-chip-change'); ok('Mexico: no state menu', await p.locator('select[aria-label="State"]').count(), 0)
   await p.selectOption('select[aria-label="Country"]', 'US'); await p.selectOption('select[aria-label="State"]', 'Ohio'); await p.waitForTimeout(300)
   ok('Back to Ohio: state price', [await menu(p), await p.textContent('.location-chip-text'), Number(await p.inputValue('#gas-price')) > 2], ['$ USD · miles', 'Ohio', true])
-  await p.click('.units-menu summary'); await p.locator('.units-menu select').nth(2).selectOption('metric')
+  await p.click('.units-menu summary'); await p.locator('.units-menu select').nth(0).selectOption('metric')
   ok('Ohio in litres: price per litre', Number(await p.inputValue('#gas-price')) < 1.5, true); await done(p, 'menus') }
 { // Location button in Lagos, Hong Kong
   const p = await open(browser, NEW, '/', { country: 'US', address: { city: 'Ikeja', state: 'Lagos State', country_code: 'ng' } })
