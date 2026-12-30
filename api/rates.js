@@ -70,6 +70,10 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
     return res.status(502).json({ error: 'No exchange rate source answered' })
   }
-  res.setHeader('Cache-Control', 's-maxage=900, stale-while-revalidate=3600')
+  // Vercel's edge keeps this combined answer for 5 minutes, then serves it for
+  // up to a minute more while it fetches a new one. That only sets how often this
+  // function runs. Each source is still asked on its own schedule (SOURCES above),
+  // so the keyed sources' request limits are unaffected.
+  res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=60')
   res.status(200).json({ ...rates, sources: Object.fromEntries(names.map((name, i) => [name, loaded[i].state])) })
 }
