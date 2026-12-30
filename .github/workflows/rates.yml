@@ -1,0 +1,44 @@
+name: Save rates
+
+# Saves the official and World Bank exchange rates once a day to the rates-data
+# branch, so the site still has rates if every live source goes down. On a pull
+# request it only tries the script and saves nothing.
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths: ['lib/rateSources.js', 'scripts/save-rates.mjs', '.github/workflows/rates.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: save-rates-${{ github.ref }}
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        if: github.event_name != 'pull_request'
+        with:
+          ref: rates-data
+          path: saved
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: mkdir -p saved && node scripts/save-rates.mjs saved/rates.json
+      - if: github.event_name == 'pull_request'
+        run: cat saved/rates.json
+      - if: github.event_name != 'pull_request'
+        working-directory: saved
+        # [skip ci] stops Cloudflare Pages from building this branch; its vercel.json stops Vercel
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add rates.json
+          git diff --cached --quiet || git commit -m "Rates for $(date -u +%F) [skip ci]"
+          git push

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import context from '../api/context'
 import middleware from '../middleware'
 
@@ -37,6 +37,32 @@ describe('link previews', () => {
     const [t, d] = await title('?cc=NG&cur=NGN&un=metric&m=150&pp=7300.00')
     expect(t).toBe('₦7,300.00/person — Split Tank')
     expect(d).toContain('on a 150.0 km trip')
+  })
+
+  it('shows the share in the totals currency when it was converted', async () => {
+    expect((await title('?cc=NG&cur=NGN&tc=USD&un=metric&m=150&tx=0.000672&pp=4.91'))[0]).toBe('$4.91/person — Split Tank')
+  })
+
+  describe('a link whose rate came from Mansa', () => {
+    const link = '?cc=NG&cur=NGN&tc=USD&un=metric&m=150&tx=0.000672&rk=street&rs=mansa&ra=2026-12-28T17:07:00Z&pp=4.91'
+    afterEach(() => vi.useRealTimers())
+    const at = time => vi.useFakeTimers({ now: Date.parse(time), toFake: ['Date'] })
+
+    it('shows the amount just under 24 hours after the rate was read', async () => {
+      at('2026-12-29T17:06:00Z')
+      expect((await title(link))[0]).toBe('$4.91/person — Split Tank')
+    })
+
+    it('shows no amount once 24 hours have passed, or with no time', async () => {
+      at('2026-12-29T17:08:00Z')
+      expect((await title(link))[0]).toBe('Split Tank: Split Gas Costs on Any Road Trip')
+      expect((await title(link.replace('&ra=2026-12-28T17:07:00Z', '')))[0]).toBe('Split Tank: Split Gas Costs on Any Road Trip')
+    })
+
+    it('never expires an official rate', async () => {
+      at('2027-06-01T00:00:00Z')
+      expect((await title('?cc=NG&cur=NGN&tc=USD&un=metric&m=150&tx=0.000714&rk=official&pp=5.21'))[0]).toBe('$5.21/person — Split Tank')
+    })
   })
 
   it('ignores a made-up currency or units', async () => {

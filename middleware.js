@@ -12,6 +12,7 @@
 
 import { isCurrency, isUnits } from './src/data/countries.js'
 import { formatMoney } from './src/utils/money.js'
+import { linkRateExpired } from './src/utils/rates.js'
 import { tripLength } from './src/utils/units.js'
 
 export const config = {
@@ -37,14 +38,19 @@ const DEFAULT_DESCRIPTION =
 // echoed as raw strings), and the currency and units must be known ones — query
 // params are attacker-controlled, and this HTML also gets escaped defensively
 // in renderPreviewHTML() before output.
-function buildPreviewCopy(searchParams) {
+function buildPreviewCopy(searchParams, now = Date.now()) {
   const pp = parseFloat(searchParams.get('pp'))
   if (isNaN(pp) || pp <= 0) return { title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION }
+  // Past the day Mansa allows, the driver's converted amount is out of date; the
+  // page works out a new one, so the preview shows no amount rather than the old one.
+  const rate = { sources: (searchParams.get('rs') ?? '').split(','), takenAt: searchParams.get('ra') }
+  if (linkRateExpired(rate, now)) return { title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION }
 
   const passengers = parseInt(searchParams.get('p') ?? '1', 10)
   const rawMiles = parseFloat(searchParams.get('m'))
   const units    = isUnits(searchParams.get('un')) ? searchParams.get('un') : 'us'
-  const currency = isCurrency(searchParams.get('cur')) ? searchParams.get('cur') : 'USD'
+  // pp is in the totals currency (tc) when it differs from the one paid at the pump
+  const currency = ['tc', 'cur'].map(key => searchParams.get(key)).find(isCurrency) ?? 'USD'
   const amount   = formatMoney(pp, currency)
   const tripInfo = rawMiles > 0 ? ` on a ${tripLength(rawMiles.toFixed(1), units)} trip` : ''
 

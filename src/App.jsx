@@ -44,13 +44,16 @@ import NumberInput from './components/NumberInput'
 import PassengerPicker from './components/PassengerPicker'
 import SharedTripCard from './components/SharedTripCard'
 import UnitsMenu from './components/UnitsMenu'
+import RatePicker from './components/RatePicker'
 import { buildSmsUrl } from './utils/sms'
 import { isEmail, buildMailtoUrl, cleanHandle, venmoUrl, cashAppUrl } from './utils/contact'
 import { computeSplit, resizeShares } from './utils/computeSplit'
 import { buildShareParams, parseShareParams, MAX_PASSENGERS } from './utils/shareLink'
 import { positive } from './utils/number'
-import { formatMoney, formatUnitPrice, plainAmount, currencySymbol } from './utils/money'
+import { currencyName, formatMoney, formatUnitPrice, plainAmount, currencySymbol } from './utils/money'
 import { UNITS, entryInUS, entryText, fromUS, tripLength } from './utils/units'
+import { useRates } from './api/rates'
+import { dollarRate, formatDay, formatRate, KIND_NAMES, linkRateExpired, NO_CHOICE, pairRate, rateDetails, rateKind, rateOptions, tripRates } from './utils/rates'
 import { loadPrefs, savePrefs, guessCountry, detectCountry } from './utils/region'
 import { COUNTRY_CODES, countryName, countryFromAddress, currencyOf, unitsOf, isUnits, fuelWord } from './data/countries'
 import { loadRemembered, saveRemembered, forgetRemembered } from './utils/remembered'
@@ -60,6 +63,7 @@ import { mostCommonTrimIdx } from './utils/trimPopularity'
 // Lazily loaded — pulled in only when the user first opens them
 const GasPriceMap        = lazy(() => import('./components/GasPriceMap'))
 const ElectricityRateMap = lazy(() => import('./components/ElectricityRateMap'))
+const CurrencyConverter  = lazy(() => import('./components/CurrencyConverter'))
 import './App.css'
 
 // Dropdown text for a trim. The default is a guess from the engine and gearbox,
@@ -85,9 +89,18 @@ export default function App() {
   // the person picked their own. A shared link keeps the ones the driver used.
   const [country, setCountry] = useState(() => (isSharedLink || link.state ? link.country : guessCountry()))
   const [prefs,   setPrefs]   = useState(() => isSharedLink
-    ? { units: link.units, currencies: { [link.country]: link.currency } }
+    ? { units: link.units, currencies: { [link.country]: link.currency }, totals: link.totals }
     : loadPrefs())
-  const currency = prefs.currencies[country] ?? currencyOf(country)
+  // Where the visitor is. Their currency is the one totals start in, so someone
+  // in the US planning a trip in Nigeria types naira and sees dollars. Unknown on
+  // a shared link until the server answers.
+  const [home, setHome] = useState(() => (isSharedLink ? null : guessCountry()))
+  const currencyIn = code => prefs.currencies[code] ?? currencyOf(code)
+  const currency = currencyIn(country)
+  // Totals start in the normal currency of where the visitor is, not the one they
+  // picked for typing prices, so typing naira on a US trip still shows dollars.
+  // A totals currency the person picked wins.
+  const totals   = prefs.totals ?? currencyOf(home)
   const units    = prefs.units ?? unitsOf(country)
   const unit     = UNITS[units]
   const symbol   = currencySymbol(currency)
@@ -101,8 +114,8 @@ export default function App() {
   const countrySettled = useRef(isSharedLink || link.state !== '')
 
   // Numbers are stored exactly as typed, with the units and currency they were
-  // typed in. The page has no exchange rates yet, so a price typed in another
-  // currency counts as not typed: 18,500 naira must never show up as $18,500.
+  // typed in. A price typed in another currency counts as not typed, because
+  // 18,500 naira must never show up as $18,500.
   const typed = text => { countrySettled.current = true; return { text, units, currency } }
   const inCurrency = entry => (entry?.currency === currency ? entry : null)
 
@@ -212,6 +225,7 @@ export default function App() {
   const [showManualState,      setShowManualState]      = useState(false)
 
   // ── Map + UI state ────────────────────────────────────────────────────────
+  const [showConverter, setShowConverter] = useState(window.location.hash === '#converter')
   const [showMap,     setShowMap]     = useState(false)
   const [mapMode,     setMapMode]     = useState('gas')  // 'gas' | 'electric'
   const [mapPrices,   setMapPrices]   = useState(null)   // live EIA prices for all 50 states
@@ -282,10 +296,17 @@ export default function App() {
     }
   }, [link, isSharedLink])
 
-  // Start in the country the visit comes from.
+  // Start in the country the visit comes from. Once the person has started
+  // filling in the trip, a slow answer changes neither the country nor the
+  // currency totals show in. A link settles the country from the start, but its
+  // "About … in your currency" line still needs to know where the visitor is.
   useEffect(() => {
-    if (countrySettled.current) return
-    detectCountry().then(found => { if (found && !countrySettled.current) setCountry(found) })
+    const settledAtStart = countrySettled.current
+    detectCountry().then(found => {
+      if (countrySettled.current && !settledAtStart) return
+      setHome(found ?? guessCountry())
+      if (found && !countrySettled.current) setCountry(found)
+    })
   }, [])
 
   // Keep one custom share per passenger.
@@ -296,19 +317,30 @@ export default function App() {
 
   // ── Share helpers ──────────────────────────────────────────────────────────
 
+  // The rate a new link carries: a street one also names its sources and, for
+  // Mansa, when it was read, so the link can tell when it has to stop using it.
+  function linkRate() {
+    if (kind === 'own') return { ...tripRate, kind, date: null }
+    const details = rateDetails(rates, currency, rateTarget, kind)
+    return { ...tripRate, kind, date: details.date, ...(kind === 'street' && { sources: details.sources, takenAt: details.takenAt }) }
+  }
+
   // Build a URL that opens the calculator with this trip filled in.
   function buildShareURL() {
     // Extra decimals on anything converted, so the passenger's total matches exactly
     const params = buildShareParams({
-      country, currency, units,
+      country, currency, units, totals: shownIn,
+      rate: shownIn !== currency || (currency !== 'USD' && (venmo || cashApp) && canPayDollars)
+        ? linkRate()
+        : null,
       miles: entryText('distance', miles, units, 8),
       gasPrice: entryText('price', gasEntry, units, 8),
       state, isEV, electricityRate, passengers, splitMode, customShares,
       roundTrip, tolls,
       efficiency: fromUS(isEV ? 'ev' : 'economy', liveResult?.efficiency, units),
       // These apps only send dollars
-      venmo: currency === 'USD' ? venmo : '', cashApp: currency === 'USD' ? cashApp : '',
-      perPerson: liveResult?.perPerson,
+      venmo: canPayDollars ? venmo : '', cashApp: canPayDollars ? cashApp : '',
+      perPerson: liveResult && liveResult.perPerson * toShown,
     })
     return `${window.location.origin}${window.location.pathname}${params ? `?${params}` : ''}`
   }
@@ -354,21 +386,22 @@ export default function App() {
     const owed     = result.splitMode === 'custom'
       ? (result.customAmounts?.[idx] ?? result.perPerson)
       : result.perPerson
-    const amount   = plainAmount(owed)
+    const dollars  = canPayDollars ? owed * toDollars : null   // the payment apps read any number as dollars
+    const amount   = dollars && plainAmount(dollars)
     const tripInfo = `${tripLength(Math.round(fromUS('distance', result.miles, units)), units)} trip, ${result.mpg} ${result.isEV ? unit.evName : unit.economyName}`
-    const inUSD    = currency === 'USD'   // the payment apps read any number as dollars
-    let msg = `Hey! Your ${fuel} share for our ${tripInfo} is ${money(owed)}. `
-    if (inUSD && venmo) {
+    const inApp    = dollars && (venmo || cashApp || zelle)
+    let msg = `Hey! Your ${fuel} share for our ${tripInfo} is ${show(owed)}${inApp && shownIn !== 'USD' ? ` (${formatMoney(dollars)})` : ''}. `
+    if (inApp && venmo) {
       msg += `Tap to pay on Venmo: ${venmoUrl(venmo, amount)} — or search @${venmo} in the Venmo app.`
-    } else if (inUSD && cashApp) {
+    } else if (inApp && cashApp) {
       msg += `Tap to pay on Cash App: ${cashAppUrl(cashApp, amount)} — or search $${cashApp} in Cash App.`
-    } else if (inUSD && zelle) {
+    } else if (inApp) {
       msg += `You can Zelle me at ${zelle} — calculated on Split Tank (splittank.com)`
     } else {
       msg += `Pay me back when you get a chance — calculated on Split Tank (splittank.com)`
     }
     window.location.href = isEmail(contact)
-      ? buildMailtoUrl(contact, `Your ${fuel} share: ${money(owed)}`, msg)
+      ? buildMailtoUrl(contact, `Your ${fuel} share: ${show(owed)}`, msg)
       : buildSmsUrl(contact, msg)
   }
 
@@ -1103,6 +1136,42 @@ out geom;`,
   const pumpPrice    = perGallon =>
     `${formatUnitPrice(fromUS('price', perGallon, units), currency, unit.volumeName)}/${unit.volumeName}`
 
+  // ── Exchange rate ─────────────────────────────────────────────────────────
+  // Fuel and tolls are in `currency`. A rate is needed to show totals in another
+  // one, and for payment apps, which only send US dollars.
+  const appHandles    = Boolean(venmo || cashApp || zelle || apple)
+  const needsRate     = totals !== currency || (appHandles && currency !== 'USD')
+  const rateTarget    = totals === currency ? 'USD' : totals
+  // A link keeps the driver's rate unless its source only allows that for a
+  // day. Then the amount is worked out again from the local prices at today's
+  // rate of the same kind, so what's shown and what the pay buttons ask for match.
+  const [linkExpired] = useState(() => isSharedLink && linkRateExpired(link.rate))
+  const usesLinkRate  = isSharedLink && currency === link.currency && !linkExpired
+  // On a shared link the driver's rate is fixed; live ones only give the
+  // passenger a rough figure in their own currency.
+  const visitorCurrency = isSharedLink && home ? currencyOf(home) : null
+  const wantsApprox   = visitorCurrency !== null && visitorCurrency !== totals
+  const { rates, status: ratesStatus } = useRates(usesLinkRate ? wantsApprox : needsRate)
+  const [rateChoice, setRateChoice] = useState(NO_CHOICE)   // with `pair`: a pick only counts for the currencies it was made for
+  const ratePair      = `${currency}/${rateTarget}`
+  const choice        = rateChoice.pair === ratePair ? rateChoice : NO_CHOICE
+  const chooseRate    = next => setRateChoice({ ...next, pair: ratePair })
+  const rateChoices   = rateOptions(rates, currency, rateTarget)
+  // An expired link's rate is a street one: use today's street rate, or official without one
+  const kind          = usesLinkRate ? link.rate.kind
+    : linkExpired ? (rateChoices.street ? 'street' : rateChoices.official ? 'official' : null)
+    : rateKind(rateChoices, choice)
+  const tripRate      = usesLinkRate ? link.rate
+    : needsRate ? tripRates(rates, currency, totals, kind, positive(choice.own))
+    : { toTotals: 1, toUSD: currency === 'USD' ? 1 : null }
+  // Until there's a rate, totals stay in the currency they were paid in
+  const shownIn       = tripRate ? totals : currency
+  const toShown       = tripRate?.toTotals ?? 1
+  const show          = amount => formatMoney(amount * toShown, shownIn)
+  const showBoth      = amount => (shownIn === currency ? show(amount) : `${show(amount)} (${money(amount)})`)
+  const canPayDollars = dollarRate(currency, tripRate) !== null
+  const toDollars     = dollarRate(currency, tripRate) ?? 1
+
   const liveResult = (() => {
     const m = entryInUS('distance', miles)
     if (!m) return null
@@ -1190,11 +1259,44 @@ out geom;`,
     if (!liveResult) return 'Enter a route below to see who owes what.'
     const mi = `${Math.round(fromUS('distance', liveResult.miles, units))} ${unit.distanceName}`
     const n = liveResult.passengers
-    if (n === 0) return `${mi} · solo trip · ${money(liveResult.totalCost)}`
-    if (liveResult.splitMode === 'custom') return `${mi} · ${n + 1} people · ${money(liveResult.totalCost)} total`
-    if (liveResult.splitMode === 'cover') return `${mi} · ${n} passenger${n > 1 ? 's' : ''} · ${money(liveResult.perPerson)} each`
-    return `${mi} · ${n + 1} people · ${money(liveResult.perPerson)} each`
+    if (n === 0) return `${mi} · solo trip · ${show(liveResult.totalCost)}`
+    if (liveResult.splitMode === 'custom') return `${mi} · ${n + 1} people · ${show(liveResult.totalCost)} total`
+    if (liveResult.splitMode === 'cover') return `${mi} · ${n} passenger${n > 1 ? 's' : ''} · ${show(liveResult.perPerson)} each`
+    return `${mi} · ${n + 1} people · ${show(liveResult.perPerson)} each`
   })()
+
+  // The passenger's share in their own currency, from the driver's dollar rate
+  // when the link has one, so only the last step uses today's rates.
+  const approxShare = (() => {
+    if (!wantsApprox || viewerAmount === null) return null
+    const [amount, from] = tripRate?.toUSD ? [viewerAmount * tripRate.toUSD, 'USD'] : [viewerAmount * toShown, shownIn]
+    const start = rateOptions(rates, from, visitorCurrency).start
+    const rate = pairRate(rates, from, visitorCurrency, start)
+    return rate && {
+      text: `${formatMoney(amount * rate, visitorCurrency)} in your currency`,
+      sources: start === 'street' ? rateDetails(rates, from, visitorCurrency, start).sources : [],
+    }
+  })()
+
+  // "1 USD = 1,484 NGN, street rate, Dec 29", from the rate inside a shared link
+  const linkRateLine = (() => {
+    const perLocal = shownIn !== currency ? toShown : currency !== 'USD' ? tripRate?.toUSD : null
+    if (!isSharedLink || !perLocal || !kind) return null
+    const target = shownIn !== currency ? shownIn : 'USD'
+    const [base, quote, rate] = perLocal < 1 ? [target, currency, 1 / perLocal] : [currency, target, perLocal]
+    const today = !usesLinkRate && rateDetails(rates, currency, rateTarget, kind)
+    const date = usesLinkRate ? link.rate.date : today.date
+    return {
+      text: `Converted at 1 ${base} = ${formatRate(rate)} ${quote}, ${KIND_NAMES[kind]}${date ? `, ${formatDay(date)}` : ''}.`,
+      sources: kind !== 'street' ? [] : usesLinkRate ? link.rate.sources : today.sources,
+    }
+  })()
+
+  // Why an expired link's amount isn't the one the driver saw
+  const linkRateNotes = !linkExpired || ratesStatus === 'loading' ? []
+    : kind === null ? ['The driver’s rate has expired, and today’s rates aren’t available right now, so this shows the amount in local money.']
+    : ['The driver’s rate has expired, so this uses today’s rate.',
+       ...(kind === 'official' ? [`There’s no fresh street rate for ${currencyName(currency)} right now, so this is the official one.`] : [])]
 
   return (
     <div className="app">
@@ -1211,7 +1313,9 @@ out geom;`,
             {!isSharedLink && (
               <UnitsMenu
                 currency={currency}
+                totals={totals}
                 units={units}
+                onTotals={code => updatePrefs({ ...prefs, totals: code })}
                 onCurrency={code => updatePrefs({ ...prefs, currencies: { ...prefs.currencies, [country]: code } })}
                 onUnits={key => updatePrefs({ ...prefs, units: key })}
               />
@@ -1238,10 +1342,14 @@ out geom;`,
 
       {showSharedCard && (
         <SharedTripCard
-          result={liveResult}
-          amount={viewerAmount}
-          currency={currency}
-          units={units}
+          length={`${tripLength(Math.round(fromUS('distance', liveResult.miles, units)), units)}${liveResult.roundTrip ? ' round' : ''}`}
+          total={showBoth(liveResult.totalCost)}
+          amounts={liveResult.customAmounts?.map(show)}
+          amount={viewerAmount === null ? null : show(viewerAmount)}
+          dollars={viewerAmount !== null && canPayDollars ? viewerAmount * toDollars : null}
+          approx={approxShare}
+          rateLine={linkRateLine}
+          rateNotes={linkRateNotes}
           passenger={viewerShareIdx}
           onPassengerChange={setViewerShareIdx}
           venmo={venmo}
@@ -1917,7 +2025,7 @@ out geom;`,
                   </div>
                   {liveResult?.customAmounts && (
                     <span className="custom-share-amount">
-                      {money(liveResult.customAmounts[i] ?? 0)}
+                      {show(liveResult.customAmounts[i] ?? 0)}
                     </span>
                   )}
                 </div>
@@ -1971,17 +2079,17 @@ out geom;`,
                   {liveResult.customAmounts.map((amt, i) => (
                     <div key={i} className="custom-split-result-row">
                       <span>Passenger {i + 1} ({customShares[i]}%)</span>
-                      <span className="custom-split-result-amount">{money(amt)}</span>
+                      <span className="custom-split-result-amount">{show(amt)}</span>
                     </div>
                   ))}
                   {liveResult.driverPct > 0.05 && (
                     <div className="custom-split-result-row custom-split-result-driver">
                       <span>Driver ({liveResult.driverPct.toFixed(1)}%)</span>
-                      <span className="custom-split-result-amount">{money(liveResult.driverAmount)}</span>
+                      <span className="custom-split-result-amount">{show(liveResult.driverAmount)}</span>
                     </div>
                   )}
                   <div className="custom-split-result-total">
-                    Total: {money(liveResult.totalCost)}
+                    Total: {showBoth(liveResult.totalCost)}
                   </div>
                 </div>
               ) : (
@@ -1990,7 +2098,7 @@ out geom;`,
                   <span className="per-person-label">
                     {liveResult.passengers === 0 ? 'Your trip cost' : 'Each passenger owes'}
                   </span>
-                  <span className="per-person-amount">{money(liveResult.perPerson)}</span>
+                  <span className="per-person-amount">{show(liveResult.perPerson)}</span>
                   <p className="per-person-note">
                     {liveResult.passengers === 0
                       ? 'Solo trip — no one to split with'
@@ -1998,8 +2106,14 @@ out geom;`,
                       ? `${liveResult.passengers + 1} people splitting evenly`
                       : `${liveResult.passengers} passenger${liveResult.passengers > 1 ? 's' : ''} covering the driver`
                     }
+                    {shownIn !== currency && ` · ${money(liveResult.perPerson)} in local money`}
                   </p>
                 </div>
+              )}
+
+              {/* Asks, explains or lets the driver change the rate behind the totals */}
+              {!isSharedLink && totals !== currency && (
+                <RatePicker rates={rates} status={ratesStatus} from={currency} to={rateTarget} choice={choice} onChoice={chooseRate} />
               )}
 
               {tollStatus === 'loading' && manualTolls === null && (
@@ -2033,12 +2147,12 @@ out geom;`,
         {/* ── PAYMENT INFO ─────────────────────────────────────────────────── */}
         <section className="card">
           <h2 className="section-title">Driver payment info</h2>
-          {currency !== 'USD' ? (
+          {currency !== 'USD' && (
             <p className="payment-info-hint">
-              Venmo, Cash App and Zelle only send US dollars, so there are no pay buttons for this
-              trip yet. A shared link still shows your passengers what they owe.
+              These apps only send US dollars. Add a handle and your passengers’ shares
+              will be turned into dollars for them.
             </p>
-          ) : <>
+          )}
           <p className="payment-info-hint">
             Optional — fill in the driver's handles so passengers get a direct pay link.
             Shared links include Venmo and Cash App only. Zelle and Apple Pay contacts stay
@@ -2105,7 +2219,15 @@ out geom;`,
                 />
             </div>
           </div>
-          </>}
+
+          {!isSharedLink && currency !== 'USD' && appHandles && (<>
+            {totals === currency && (
+              <RatePicker rates={rates} status={ratesStatus} from={currency} to="USD" choice={choice} onChoice={chooseRate} />
+            )}
+            {!canPayDollars && ratesStatus !== 'loading' && (
+              <p className="payment-info-hint">Choose an exchange rate to turn on the pay buttons.</p>
+            )}
+          </>)}
 
           {!isSharedLink && (
             <div className="remember-row">
@@ -2136,13 +2258,13 @@ out geom;`,
           {/* Send your share — appears once the calculator has a result.
               In custom-split mode, passengers owe different amounts, so the
               viewer picks which passenger row is theirs before we show a total. */}
-          {canSend ? currency === 'USD' && (
+          {canSend ? canPayDollars && (currency === 'USD' || appHandles) && (
             <>
               {liveResult.customAmounts?.length > 1 && (
-                <PassengerPicker amounts={liveResult.customAmounts} currency={currency} value={viewerShareIdx} onChange={setViewerShareIdx} />
+                <PassengerPicker amounts={liveResult.customAmounts.map(show)} value={viewerShareIdx} onChange={setViewerShareIdx} />
               )}
               {viewerAmount !== null && <PaymentButtons
-                amount={viewerAmount}
+                amount={viewerAmount * toDollars}
                 venmoHandle={venmo}
                 cashAppHandle={cashApp}
                 zelleContact={zelle}
@@ -2173,7 +2295,7 @@ out geom;`,
                 return (
                   <div className="request-row" key={i}>
                     <span className="request-row-amount">
-                      {liveResult.passengers > 1 && `Passenger ${i + 1} · `}{money(rowAmount)}
+                      {liveResult.passengers > 1 && `Passenger ${i + 1} · `}{show(rowAmount)}
                     </span>
                     <input
                       type="text"
@@ -2203,7 +2325,7 @@ out geom;`,
               })}
 
               {/* Fallback: show the handle as plain text so passengers can copy it manually */}
-              {currency === 'USD' && (venmo || cashApp || zelle) && (
+              {canPayDollars && (venmo || cashApp || zelle) && (
                 <div className="request-fallback">
                   <p className="request-fallback-label">If the link doesn't open, share your handle directly:</p>
                   {venmo   && <span className="request-fallback-handle">Venmo: @{venmo}</span>}
@@ -2224,6 +2346,35 @@ out geom;`,
         )}
        </div>
       </main>
+
+      <div className="gas-map-toggle-section">
+        <div className="gas-map-toggle-header">
+          <button
+            className="gas-map-toggle-btn"
+            onClick={() => setShowConverter(s => !s)}
+            aria-expanded={showConverter}
+          >
+            <span className="map-cta-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 8h15l-4-4M20 16H5l4 4" />
+              </svg>
+            </span>
+            <span className="map-cta-text">
+              <span className="map-cta-title">Currency converter</span>
+              <span className="map-cta-sub">Any two currencies · updated every day</span>
+            </span>
+            <span className="map-cta-action">
+              {showConverter ? 'Hide' : 'Open'}
+              <span className="gas-map-toggle-icon" aria-hidden="true">{showConverter ? '▴' : '▾'}</span>
+            </span>
+          </button>
+        </div>
+        {showConverter && (
+          <Suspense fallback={null}>
+            <CurrencyConverter home={home ? currencyOf(home) : 'USD'} />
+          </Suspense>
+        )}
+      </div>
 
       <div className="gas-map-toggle-section">
         <div className="gas-map-toggle-header">
@@ -2290,7 +2441,7 @@ out geom;`,
       {liveResult && !amountOnScreen && !showSharedCard && (
         <button type="button" className="owe-bar" onClick={() => amountEl?.scrollIntoView({ block: 'center' })}>
           <span>{liveResult.customAmounts ? 'Trip total' : liveResult.passengers === 0 ? 'Your trip cost' : 'Each passenger owes'}</span>
-          <span className="owe-bar-amount">{money(liveResult.customAmounts ? liveResult.totalCost : liveResult.perPerson)}</span>
+          <span className="owe-bar-amount">{show(liveResult.customAmounts ? liveResult.totalCost : liveResult.perPerson)}</span>
         </button>
       )}
 

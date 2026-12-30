@@ -67,6 +67,17 @@ export const fuelWord   = country => (SAYS_GAS.has(country) ? 'gas' : 'fuel')
 let names
 export const countryName = code => (names ??= new Intl.DisplayNames(['en'], { type: 'region' })).of(code)
 
+// Other names people search for, beyond each country's English name
+const OTHER_NAMES = {
+  AE: ['UAE', 'Emirates', 'Dubai'], BA: ['Bosnia'], CD: ['DRC', 'Congo Kinshasa'], CG: ['Congo Brazzaville'],
+  CI: ['Ivory Coast'], CZ: ['Czech Republic'], GB: ['UK', 'Britain', 'Great Britain', 'England', 'Scotland', 'Wales', 'Northern Ireland'],
+  KP: ['North Korea'], KR: ['South Korea', 'Korea'], NL: ['Holland'], RU: ['Russia'], SZ: ['Swaziland'],
+  TR: ['Turkey'], US: ['USA', 'America', 'United States of America'], VA: ['Vatican'], VN: ['Vietnam'],
+}
+
+// Every name a country goes by, for searching
+export const countryNames = code => [countryName(code), ...(OTHER_NAMES[code] ?? [])]
+
 // Places with their own currency or units that OpenStreetMap files under another country.
 const FILED_ELSEWHERE = new Set(['US-AS', 'US-GU', 'US-MP', 'US-PR', 'US-VI', 'CN-HK', 'CN-MO'])
 

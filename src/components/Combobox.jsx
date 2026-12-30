@@ -4,7 +4,9 @@ const sameText = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
 
 // Text box with a filtered dropdown. `onChange` fires on every keystroke; text
 // that matches an option in any capitalization is passed on as that option.
-export default function Combobox({ id, options, value, onChange, placeholder, disabled }) {
+// `search`, if given, turns typed text into the matching options, best first;
+// the best one is highlighted so Enter picks it.
+export default function Combobox({ id, label, options, value, onChange, placeholder, disabled, search }) {
   const [open, setOpen]               = useState(false)
   const [highlighted, setHighlighted] = useState(-1)
   const [typed, setTyped]             = useState(false)  // false = list everything, even with a value picked
@@ -13,9 +15,9 @@ export default function Combobox({ id, options, value, onChange, placeholder, di
   const prevDisabled = useRef(disabled)
   const listId       = useId()
 
-  const filtered = typed
-    ? options.filter(o => o.toLowerCase().includes(value.toLowerCase().trim()))
-    : options
+  const filtered = !typed ? options
+    : search ? search(value)
+    : options.filter(o => o.toLowerCase().includes(value.toLowerCase().trim()))
   const showList  = open && !disabled && options.length > 0
   const notInList = !open && !disabled && value !== '' && options.length > 0 && !options.includes(value)
 
@@ -32,6 +34,11 @@ export default function Combobox({ id, options, value, onChange, placeholder, di
     document.addEventListener('pointerdown', onOutsidePress)
     return () => document.removeEventListener('pointerdown', onOutsidePress)
   }, [])
+
+  // A new search starts at the top of its results, not where the full list was scrolled.
+  useEffect(() => {
+    if (typed && listRef.current) listRef.current.scrollTop = 0
+  }, [typed, value])
 
   // Keep the highlighted option visible while arrowing through a long list.
   useEffect(() => {
@@ -50,7 +57,7 @@ export default function Combobox({ id, options, value, onChange, placeholder, di
     onChange(options.find(o => sameText(o, text.trim())) ?? text)
     setTyped(true)
     setOpen(true)
-    setHighlighted(-1)
+    setHighlighted(search ? 0 : -1)
   }
 
   function select(option) {
@@ -79,6 +86,7 @@ export default function Combobox({ id, options, value, onChange, placeholder, di
         id={id}
         type="text"
         role="combobox"
+        aria-label={label}
         aria-expanded={showList}
         aria-controls={listId}
         aria-autocomplete="list"

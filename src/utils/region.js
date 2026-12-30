@@ -8,11 +8,13 @@ const KEY = 'splittank_region_v1'
 // units: their pick, or null to use each country's own.
 // currencies: their pick for a country, e.g. { LB: 'USD' } for someone who pays
 // for fuel in dollars in Lebanon.
+// totals: the currency to show results in, or null for the visitor's own.
 export function loadPrefs() {
   let saved
   try { saved = JSON.parse(localStorage.getItem(KEY)) } catch { /* storage blocked or unreadable */ }
   return {
     units: isUnits(saved?.units) ? saved.units : null,
+    totals: isCurrency(saved?.totals) ? saved.totals : null,
     currencies: Object.fromEntries(
       Object.entries(saved?.currencies ?? {}).filter(([country, currency]) => isCountry(country) && isCurrency(currency))),
   }
