@@ -293,9 +293,14 @@ export default function App() {
     }
   }, [link, isSharedLink])
 
-  // Start in the country the visit comes from.
+  // Start in the country the visit comes from. Once the person has started
+  // filling in the trip, a slow answer changes neither the country nor the
+  // currency totals show in. A link settles the country from the start, but its
+  // "About … in your currency" line still needs to know where the visitor is.
   useEffect(() => {
+    const settledAtStart = countrySettled.current
     detectCountry().then(found => {
+      if (countrySettled.current && !settledAtStart) return
       setHome(found ?? guessCountry())
       if (found && !countrySettled.current) setCountry(found)
     })
